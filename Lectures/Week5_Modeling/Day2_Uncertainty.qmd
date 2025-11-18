@@ -1,0 +1,50 @@
+---
+title: "Uncertainty Quantification"
+format: html
+editor: visual
+---
+
+
+## Introduction
+
+On Day 1 of this unit, we learned how to fit a model to data. The output of this
+is an estimate for every parameter in our model. One thing we encountered though
+is that some parameters are more difficult to estimate than others, like how
+estimating `size` in a negative binomial model was much harder than estimating
+`mu` in the same model.
+
+In essence, we are far more confident in our estimates of `mu` than for `size`.
+Today, we are going to quantify these differences. Doing so is referred to as
+"uncertainty quantification", and we'll learn several strategies for doing this.
+
+
+
+## Exercise 1: The bootstrap
+
+Simulate data from a negative binomial distribution (`mu` = 100; `size` = 50), and fit the data to a 
+Poisson distribution. Then use both the parametric (simulation) and
+non-parametric (resampling) bootsrap to estimate uncertainties in the `lambda`
+parameter of your model. Do they give roughly the same value?
+
+
+```{r}
+
+
+```
+
+
+
+## Exercise 2: The Hessian
+
+Simulate data from a normal distribution (`mean` = 5; `sd` = 2.25), and fit the data to a normal distribution,
+estimating both the `mean` and `sd` parameters. Then, use all three uncertainty
+quantification approaches we have learned about (the 2 bootstrap stragies + using 
+the Hessian) to quantify your uncertainty. Do they give roughly the same values?
+
+
+```{r}
+
+
+```
+
+

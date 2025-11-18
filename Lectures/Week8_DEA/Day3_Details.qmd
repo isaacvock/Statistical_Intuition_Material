@@ -1,0 +1,325 @@
+---
+title: "Practical Details"
+format: html
+editor: visual
+---
+
+## Introduction
+
+Our goal today is to understand two aspects of differential expression analyses:
+
+1. Categorical regression
+2. Normalization
+
+Simulation:
+
+```{r}
+
+### Helper function used in simulation code
+inv_logit <- function(x) exp(x) / (1 + exp(x))
+
+
+### Simulate RNA-seq count matrix
+#'
+#' Simulates a read count matrix with `num_genes` rows and `num_replicates*2` columns. Of the `num_genes` genes simulated,
+#' `num_sig` will be significantly differentially expressed. The genes
+#' are creatively named like "Genei", where i is a number from 1 to `num_genes`. Genes 1 to `num_sig` will be the differentially expressed genes, and genes (`num_sig + 1`) to `num_genes` will be **NOT** differentially expressed. For simplicity, only two biological conditions, referred to as "Untreated" and "Treated", are simulated.
+#' 
+#' RNA-seq is a measure of relative RNA abundance. Thus, for each gene in each of the two simulated biological conditions, a random number will be drawn representing the average molecular abundance of that RNA. The average number of reads simulated for that gene is then the total number of simulated reads (`depth`) * the gene's fractional abundance, calculated as its molecular abundance divided by the sum of all of the other molecular abundances.
+#' 
+#'
+#' @param num_genes Number of genes to simulate
+#' @param num_replicates Number of replicates to simulate for each of the two simulated biological conditions.
+#' @param depth Total number of reads to simulate. 
+#' @param num_sig Number of differentially expressed genes to simulate.
+#' @param L2FC_mean Average L2FC(RNA) for differentially expressed genes. By default, distribution of L2FC's is symmetric about 0, with just as much upregulation as downregulation.
+#' @param L2FC_sd Standard deviation of L2FC's for differentially expressed genes. Larger values means larger average effect sizes.
+#' @param dispersion Dispersion parameter used for negative binomial
+#' read count simulation (`size` parameter in `rnbinom()`).
+#' @param RNA_percentage_lmean The levels of an RNA will be drawn from
+#' a logit-Normal distribution with this logit mean. Bit tricky to intuit values of it, and the mean doesn't actually effect much as this will get turned into a fraction by dividing by the sum of all values drawn from this distribution.
+#' @param RNA_percentage_lsd The levels of RNA will be drawn from a logit-Normal distribution with this logit sd.
+#' @param spike_ins If `TRUE`, then spike-in reads will be simulated.
+#' @param ns_genes Number of spike-in genes to simulate
+#' @return A list with 3 elements: 1) `count_matrix`, the simulated count matrix with `num_genes` rows and `num_replicates`*2 columns; 2) `metadata_df`, a data frame with one column, "condition", denoting whether each sample (the row names of the data frame) is from the "Untreated" or "Treated" condition; 3) `ground_truth`, a tibble with columns "Gene" (the name of the simulated gene), "true_L2FC" (the true log2-fold change in molecular abundance between untreated and treated; i.e., true numerator of the test statistic), and "true_se" (the true replicate to total standard deviation of the difference in sample means; i.e., true denominator of the test statistic).
+simulate_rnaseq <- function(num_genes = 10000,
+                            num_replicates = 3,
+                            depth = num_genes * 1000,
+                            num_sig = round(num_genes * 0.1),
+                            L2FC_mean = 0,
+                            L2FC_sd = 1,
+                            dispersion = 100,
+                            RNA_percentage_lmean = -11.5,
+                            RNA_percentage_lsd = 1.25,
+                            spike_ins = FALSE,
+                            ns_genes = 100){
+
+  # log2-fold changes in RNA levels
+  L2FCs <- c(
+    rnorm(num_sig, mean = L2FC_mean, sd = L2FC_sd),
+    rep(0, times = num_genes - num_sig)
+  )
+
+  # What percentage of reads should come from each RNA (on average)
+  RNA_levels_ctl <- rnorm(num_genes,
+                      mean = RNA_percentage_lmean,
+                      sd = RNA_percentage_lsd)
+
+  if(spike_ins){
+
+    RNA_levels_ctl <- c(RNA_levels_ctl,
+                        rnorm(ns_genes,
+                              mean = RNA_percentage_lmean-1,
+                              sd = RNA_percentage_lsd))
+
+    L2FCs <- c(L2FCs, rep(0, times = ns_genes))
+
+  }
+
+  RNA_percentages_ctl <- inv_logit(RNA_levels_ctl) / sum(inv_logit(RNA_levels_ctl))
+  RNA_percentages_exp <- (inv_logit(RNA_levels_ctl) * (2 ^ L2FCs)) / sum(inv_logit(RNA_levels_ctl ) * (2 ^ L2FCs))
+
+  # Average read counts in each condition
+  avg_readcounts_ctl <- RNA_percentages_ctl * depth
+  avg_readcounts_exp <- RNA_percentages_exp * depth
+
+  # Simulate read counts from negative binomials
+  ctl_readcounts <- rnbinom(
+    (num_genes + ns_genes*as.numeric(spike_ins)) * num_replicates,
+    mu = rep(avg_readcounts_ctl, each = num_replicates),
+    size = dispersion
+  )
+
+  exp_readcounts <- rnbinom(
+    (num_genes + ns_genes*as.numeric(spike_ins)) * num_replicates,
+    mu = rep(avg_readcounts_exp, each = num_replicates),
+    size = dispersion
+  )
+
+  # Construct count matrix
+  simulated_cntmat_ctl <- matrix(ctl_readcounts,
+                             nrow = num_genes + ns_genes*as.numeric(spike_ins),
+                             ncol = num_replicates,
+                             byrow = TRUE)
+
+  simulated_cntmat_exp <- matrix(
+    exp_readcounts,
+    nrow = num_genes + ns_genes*as.numeric(spike_ins),
+    ncol = num_replicates,
+    byrow = TRUE
+  )
+
+  simulated_cntmat <- cbind(simulated_cntmat_ctl, simulated_cntmat_exp)
+
+  if(spike_ins){
+    rownames(simulated_cntmat) <- c(paste0("Gene", 1:num_genes),
+                                    paste0("SpikeInGene", 1:ns_genes))
+  }else{
+    rownames(simulated_cntmat) <- paste0("Gene", 1:nrow(simulated_cntmat))
+  }
+
+
+  colnames(simulated_cntmat) <- paste0("Sample", 1:ncol(simulated_cntmat))
+
+
+  # Save metadata about each sample
+  metadf <- data.frame(
+    condition = factor(rep(
+      c("Untreated", "Treated"),
+      each = num_replicates
+    ),
+    levels = c("Untreated", "Treated"))
+  )
+  rownames(metadf) <- colnames(simulated_cntmat)
+
+
+  return(list(
+    count_matrix = simulated_cntmat,
+    metadata_df = metadf,
+    true_L2FCs = L2FCs
+  ))
+
+}
+
+```
+
+## Exercise 1: Simulate and fit various regression models
+
+Simulate from and fit data to the following models:
+
+1. A single factor mean model with no intercept: `y ~ treatment + 0`
+2. A single factor mean model with an intercept: `y ~ treatment`
+3. Multiple additive factors: `y ~ treatment + batch + 0`
+4. Simple interaction model: `y ~ treatment:genotype + 0`
+5. Complex interaction model: `y ~ treatment*genotype + 0`
+
+```{r}
+library(dplyr)
+
+##### Single factor mean model (no intercept) #####
+
+set.seed(123)
+n <- 20
+
+# Factor with two levels
+treatment <- factor(rep(c("untreated", "treated"), each = n/2),
+                levels = c("untreated", "treated"))
+
+# True model for simulation
+treatment_effect <- c(untreated = 3, treated = 6)
+sd <- 0.2
+y <- rnorm(n, treatment_effect[treatment])
+
+## Other option:
+# X <- model.matrix(~treatment + 0, tibble(treatment = treatment))
+# means <- X %*% c(treatment_effect)
+# y <- norm(n, means, sd)
+
+df1 <- tibble(y, treatment)
+
+# Fit model y ~ treatment + 0:
+
+
+##### Single factor mean model (with intercept) #####
+
+
+
+##### Multiple additive factor model #####
+
+
+##### Simple interaction model #####
+
+
+##### Complex interaction model #####
+
+
+```
+
+
+## Exercise 2: Fit models with DESeq2
+
+Fit the same models from Exercise 1 using simulated RNA-seq data and DESeq2.
+For each, get the following results table:
+
+1. Single factor model with no intercept: condition KO vs. condition WT
+  - Model: `~ condition + 0`
+2. Single factor model with an intercept: condition KO vs. condition WT
+  - Model: `~ condition`
+3. Multiple additive factor: condition KO vs. condition WT
+  - Model: `~ condition + batch + 0`
+4. Simple interaction model:  KO and treated vs. WT and treated
+  - Model: `condition:genotype + 0`
+5. Complex interaction model: KO and treated vs. KO and untreated
+  - Model: `condition*genotype + 0`
+
+```{r}
+library(DESeq2)
+
+# Simulate data
+simulated_data <- simulate_rnaseq(num_replicates = 6)
+
+# Extract useful information
+cnt_mat <- simulated_data2$count_matrix
+coldata <- simulated_data2$metadata_df
+
+# Hack in extra sample details for testing purposes
+coldata$batch <- factor(rep(c("A", "B", "C"), times = 4),
+                        levels = c("A", "B", "C"))
+coldata$genotype <- factor(rep(c("WT", "KO"), times = 6),
+                           levels = c("WT", "KO"))
+
+
+### Fit a single factor model with no intercept
+
+
+### Fit a single factor model with an intercept
+
+
+### Fit an additive multi-factor model (condition + batch + 0)
+
+
+### Fit a simple interaction model (condition:genotype + 0)
+
+
+### Fit a complex interaction model (condition*genotype + 0)
+
+
+```
+
+
+
+## Exercise 3: Test out different normalization strategies with DESeq2 
+
+Run DESeq2 with two normalization strategies:
+
+1. Library size normalization: as the number of reads in all samples is about the
+same in this simulation, this means setting the DESeq2 sizeFactors to all 1's
+2. Default DESeq2 normalizatoin: don't change anything, just run DESeq2 like normal
+3. Spike-in normalization: use SpikeIn_mat (the spike-in read count matrix in the
+code below) to get sizeFactors and use these for analysis of non-spike-in reads.
+
+In each case make an MA plot with DESeq2's `plotMA()` function. In both cases,
+you are hoping to see mostly downregulation as that is what is being simulated.
+In the first simulation, there are 1,000 downregulated genes, and in the
+second there 9,000 downregulated genes. 
+
+```{r}
+library(DESeq2)
+
+##### 1st test of normalization strategies #####
+
+set.seed(456)
+simulation_test1 <- simulate_rnaseq(L2FC_mean = -1,
+                                   L2FC_sd = 0.1,
+                                   num_sig = 1000,
+                                   spike_ins = TRUE)
+
+SpikeIn_mat <- simulation_test1$count_matrix[
+  grepl("SpikeIn", rownames(simulation_test1$count_matrix)),
+]
+
+Cnt_mat <- simulation_test1$count_matrix[
+  !grepl("SpikeIn", rownames(simulation_test1$count_matrix)),
+]
+
+### Library size normalization
+
+
+
+### Default DEseq2 normalization
+
+
+
+### Spike-in normalization
+
+
+
+##### 2nd test of normalization strategies #####
+
+simulation_test1 <- simulate_rnaseq(L2FC_mean = -1,
+                                   L2FC_sd = 0.1,
+                                   num_sig = 5000,
+                                   spike_ins = TRUE)
+
+SpikeIn_mat <- simulation_test1$count_matrix[
+  grepl("SpikeIn", rownames(simulation_test1$count_matrix)),
+]
+
+Cnt_mat <- simulation_test1$count_matrix[
+  !grepl("SpikeIn", rownames(simulation_test1$count_matrix)),
+]
+
+### Library size normalization
+
+
+### Default DEseq2 normalization
+
+
+### Spike-in normalization
+
+
+```
+
+
+Did all of the normalization strategies give similar results in both cases? If
+not, what was different?

@@ -1,0 +1,95 @@
+---
+title: "ORA"
+format: html
+editor: visual
+---
+
+## Intro
+
+Today we will talking about the simplest enrichment analysis: overrepresentation
+analyses (ORA). As discussed on Monday, these are methods designed to identify
+sets of biologically related genes that overrepresented among sets of genes you
+identify in an analysis of an RNA-seq dataset (e.g., upregulated genes found via
+a differential expression analysis).
+
+We will be using lots of R packages that you might not have installed yet. Run
+this code in the R gui (NOT RSTUDIO, these are all Bioconductor packages and can
+break things in weird ways when you install them in Rstudio). When asked if you
+want to update packages, type n (for no) to speed things up and avoid unnecessary
+hassles:
+
+```{r}
+#| eval: false
+
+BiocManager::install(
+  c(
+    "org.Hs.eg.db",
+    "AnnotationDbi",
+    "KEGGREST",
+    "clusterProfiler"
+  )
+)
+
+```
+
+
+## Exercise 1: Familiarize yourself with pathway databases
+
+Get the gene symbols associated with:
+
+1. GO term "GO:0046364" (monosaccharide biosynthetic process)
+  - This is best done with the AnnotationDbi package's `select()` function,
+  using the org.Hs.eg.db database.
+2. KEGG pathway "hsa05212" (pancreatic cancer)
+  - This is best done with the KEGGREST package's `keggGet()` function.
+
+```{r}
+library(org.Hs.eg.db)
+library(AnnotationDbi)
+library(dplyr)
+library(KEGGREST)
+
+### Get GO term genes
+
+
+### Get KEGG genes
+
+
+
+
+```
+
+
+## Exercise 2: Running your own ORA
+
+Make a contingency table and run fisher.test to perform ORA for genes in the
+two sets identified in Exercise 1 and upregulated genes in the provided differential
+expression analysis table.
+
+```{r}
+library(readr)
+
+### Load data
+DE_res <- read_csv("https://raw.githubusercontent.com/isaacvock/Statistical_Intuition_Book/refs/heads/main/DEA_table.csv")
+
+
+```
+
+
+## Exercise 3: Using popular tools to perform ORA
+
+Identify all GO term and KEGG pathway ORA hits using the clusterProfiler package
+and upregulated genes from the provided differential expression analysis output.
+This can be done with `clusterProfiler`'s `enrichGO()` and `enrichKEGG()` packages.
+Use clusterProfiler's `dotplot()` function to visualize the results.
+
+NOTE: definitely one of the most important things to do is to specify your "background set", which is done via the `universe` parameter of the `enrich*()` 
+functions. This represents the set of genes that could've made it into the set of
+interesting (e.g., upregulated) genes. By default, it uses every gene it can find
+in a database for your particular organism. This is a bad default!
+
+```{r}
+library(clusterProfiler)
+
+```
+

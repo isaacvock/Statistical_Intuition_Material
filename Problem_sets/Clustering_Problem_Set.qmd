@@ -1,0 +1,86 @@
+---
+title: "Clustering Problem Set"
+format: html
+editor: visual
+---
+
+## Required Problem: Clustering workflow
+
+Using the count matrix from the airway dataset:
+
+1) Find a reasonable k for clustering of genes using the silhouette or elbow method. 
+2) Make a heatmap grouping genes by their assigned cluster
+3) Repeat steps 1 and 2 but this time standardize each of the rows of
+the log10 count matrix. That means, from each element of the count matrix,
+subtract the row mean and divide by the row standard deviation. This will
+make it so all genes have an average count matrix value of 0 and a standard deviation of 1.
+
+
+```{r}
+library(airway)
+library(ggplot2)
+
+### Load data
+data("airway")
+cntMat <- log10(assays(airway)$counts + 1)
+
+### Cluster rows of the count matrix
+
+
+### Cluster z-scored rows of the count matrix
+
+```
+
+
+Note any differences between the clusters or clustering trends gotten from the two different count matrix scalings:
+
+
+## Challenge problem #1: Expectation maximization
+
+In class, when fitting a two-component Poisson mixture model, we used `optim()` to maximize the likelihood. It turns out that there is a "better" way to find maximium likelihood parameters of mixture models though: the Expectation Maximization algorithm. This exercise will have you take a crack at implementing this algorithm yourself. 
+
+Below I simulate some data drawn from a mixture of two Poisson distributions. The expectation maximization algorithm in this case proceeds as such:
+
+1. Start by pretending you know what the means of the two Poisson distributions are, and what fraction of your data comes from each distribution. Use this to estimate probabilities ($\gamma$) that each data point (x) comes from the low mean component:
+
+$$
+\gamma = \frac{\text{fl}*\text{Poisson}(x | \lambda_{low})}{\text{fl}*\text{Poisson}(x | \lambda_{low}) + (1-\text{fl})*\text{Poisson}(x|\lambda_{high})}
+$$
+
+2. Use the cluster membership probabilities calculated in step 1 to get updated estimates for all of the parameters of the model. These can be computed like so:
+
+$$
+\begin{align}
+\text{fl} = \frac{1}{\text{n}}*\sum_{i=1}^{n}\gamma_i \\
+\lambda_{low} = \frac{\sum_{i=1}^{n}\gamma_ix_i}{\sum_{i=1}^{n}\gamma_i} \\
+\lambda_{high} = \frac{\sum_{i=1}^{n}(1-\gamma_i)x_i}{\sum_{i=1}^{n}(1-\gamma_i)}
+\end{align}
+$$
+3. Repeat steps 1 and 2 until your estimates for all parameters (fraction of data from each componenet and the two means) converge to a consistent value (each next iteration doesn't significantly change the values of all these parameters. You will have to arbitrarily set what it means for the values not to change much).
+
+```{r}
+
+```
+
+## Challenge problem #2: There's an R package for that
+
+There are loads of powerful R packages to implement and extend many of the 
+concepts discussed in this unit. Choose one of the packages below, read up on
+some of the functions/use cases of the package, and then use it to either perform
+some sort of analysis/clustering of the airway count matrix that you performed
+k-means clustering with in the required problem, bring in some other dataset that
+you find interesting, or simulate data that can be analyzed with one of these tools. 
+This problem is purposefullyvopen-ended so as to encourage you to mess around and find out.
+
+1. [mclust](https://cran.r-project.org/web/packages/mclust/vignettes/mclust.html) for model-based clustering (basically mixture modeling)
+2. [dbscan](https://cran.r-project.org/web/packages/dbscan/index.html) for density-based clustering
+  - Detailed walkthrough [here](https://cran.r-project.org/web/packages/dbscan/vignettes/dbscan.pdf)
+  - Some intro material on their [GitHub README](https://github.com/mhahsler/dbscan?tab=readme-ov-file#usage)
+  - Nice walkthrough of the basics [here](https://www.sthda.com/english/wiki/wiki.php?id_contents=7940)
+3. [ComplexHeatmap](https://jokergoo.github.io/ComplexHeatmap-reference/book/) for fancy, clustered heatmaps (mainly using hierarchical clustering, which you can read more about here)
+
+
+```{r}
+
+```
+

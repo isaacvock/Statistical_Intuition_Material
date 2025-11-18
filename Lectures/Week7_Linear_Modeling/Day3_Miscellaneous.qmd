@@ -1,0 +1,105 @@
+---
+title: "Miscellaneous Explorations"
+format: html
+editor: visual
+---
+
+
+## Exercise 1: Practice using DAGitty
+
+Check out the DAG on slide 4 of the lecture slide deck. Build it in DAGitty and
+see what variables it says you need to condition on to infer the direct
+causal interaction between A and B.
+
+Bonus: simulate the DAG below and confirm DAGitty's conclusions:
+
+```{r}
+
+
+```
+
+## Exercise 2: Perform an instrumental variable analysis 
+
+Simulate the simple DAG on slide 6 of the lecture slide deck and perform an instrumental variable analysis to assess the causal relationship between C and H.
+
+The steps to performing this analysis are:
+
+1. Fit the model C ~ I
+2. Fit the model H ~ fittedC, where fittedC is the fitted values from the
+C ~ I regression (you can get these from the output of `lm()` with 
+`fit$fitted.values`, assuming `fit` is the name of the variable you saved
+the output of `lm()` to).
+
+```{r}
+
+```
+
+
+## Bonus exercise 3 (extra credit): prediction
+
+Below I download two datasets. Both are from an RNA-seq dataset where the abundances of over 10,000 different RNAs were estimated. Each row represents data for one of these RNAs. The remaining columns include basic descriptors (names for the gene and transcript), and a bunch of features that may influence RNA abundance. 
+
+Follow these steps to build a linear model that predicts RNA abundance
+from these features. See how well your model generalizes by assessing the prediction accuracy of the model fitted on the larger table for predicting RNA abundanecs in the smaller table:
+
+1. Fit a linear model of everything but the "gene_id", "gene_name", and "transcript_id"
+columns vs. "transcript_TPM". Use the larger `traintable` for this.
+2. Run `predict(fit, testtable)` to get estimates using the fit from 1 on the
+smaller `testtable`. Plot these predictions vs. the true values.
+3. Check out which features have the largest impact on prediction. You can get
+this from `summary()`, but you might also want to check out the ["broom"](https://broom.tidymodels.org/) package's
+`tidy()` function as a more convenient fit summarizer.
+4. Rescale variables to increase linearity. This should include:
+  - log-transforming strictly positive data with values > 1.
+  - logit-transforming data with values between 0 and 1
+  - Once the above two transformations have been applied, standardize the data
+  by running `scale()` on the numeric columns of the data frame. This will
+  subtract the mean of each column from each value in that column, and divide
+  the values by the column standard deviation.
+5. Repeat steps 1-3 with this rescaled data.
+
+
+```{r}
+library(readr)
+library(dplyr)
+library(ggplot2)
+traintable <- read_csv("https://raw.githubusercontent.com/isaacvock/Statistical_Intuition_Book/refs/heads/main/RNA_abundance_feature_table.csv")
+testtable <- read_csv("https://raw.githubusercontent.com/isaacvock/Statistical_Intuition_Book/refs/heads/main/Testset_RNA_abundance_feature_table.csv")
+
+##### STEP 1: Naive fit #####
+
+fit1 <- lm(transcript_TPM ~ ., data = traintable %>%
+     dplyr::select(-gene_id, -gene_name, -transcript_id))
+
+
+##### STEP 2: Assess prediction accuracy #####
+
+pred1 <- predict(fit1, testtable)
+
+tibble(
+  prediction = pred1,
+  actual = testtable$transcript_TPM
+) %>%
+  ggplot(
+    aes(x = prediction, y = actual)
+  ) +
+  geom_point(
+    alpha = 0.2
+  ) +
+  theme_classic() +
+  geom_abline(slope = 1,
+              intercept = 0, color = "darkred", linetype = "dotted")
+
+
+##### STEP 3: Assess feature importance #####
+
+summary(fit1)
+
+
+##### STEP 4: Rescale features and outcome #####
+
+
+##### STEP 5: Repeat 1-3 #####
+
+```
+

@@ -1,0 +1,283 @@
+---
+title: "Intro to Probability Problem Set"
+format: html
+editor: visual
+---
+
+
+## Simulating chemical reactions: Poisson Processes and The Gillespie Algorithm
+
+This exercise will teach you how to use what you have learned to simulate what is known as a Poisson process. The strategy employed here is known as the Gillespie algorithm, and is widely used in the computational modeling of biochemical reactions.
+
+Implement a simulation of RNA transcription (the reaction 0 -> R; i.e., RNA (R) being synthesized in a 0th order reaction) by following these steps:
+
+1. Specify two parameters at the top of your code:
+
+  - total_time: the length of time for which to simulate
+  - rate: the rate at which RNA molecules are synthesized
+  
+2. Set a couple variables that will change throughout the simulation:
+
+  - current_t: the current time in the simulation. Set to 0 at first.
+  - RNA_count: the number of RNAs that have been produced. Set to 0 at first.
+  
+3. In a while loop, add the output of `rexp(n = 1, rate = rate)` to `current_t`. If the new value of `current_t` is > `total_time`, break out of the while loop. If not, then add one to RNA_cnt.
+
+
+Simulation code (it is best if this is a function that you can use in the next part):
+
+```{r}
+
+simulate_transcription <- function(total_time, rate){
+  
+  current_t <- 0
+  RNAs <- 0
+  
+  while(current_t < total_time){
+    
+    next_rxn <- rexp(1, rate = rate)
+    
+    current_t <- current_t + next_rxn
+    
+    if(current_t < total_time){
+      
+      RNAs <- RNAs + 1
+      
+    }
+    
+  }
+  
+  return(RNAs)
+  
+}
+
+```
+
+
+Explore some properties of your simulation:
+
+1. Make a plot of the number of RNAs as a function of time. Make this plot with three different values of rate.
+2. Run the simulation multiple times with a given T and rate, and compare the distribution of the final `RNA_count`'s in each simulation run to that of a Poisson distribution with lambda = `rate`. Are they similar?
+
+Code to rerun simulation and generate plots:
+
+```{r}
+library(dplyr)
+library(ggplot2)
+
+### I went with calculating average for range of times
+time_vect <- seq(from = 1, to = 100, length.out = 10)
+
+RNA_t <- sapply(
+  time_vect,
+  function(x){
+    sapply(1:1000,
+           function(y) simulate_transcription(x, rate = 1)) %>% mean()
+  }
+)
+
+tibble(
+  time = time_vect,
+  RNA = RNA_t
+) %>%
+  ggplot(
+    aes(x = time,
+        y = RNA)
+  ) +
+  geom_point() + 
+  theme_classic() + 
+  xlab("Time") + 
+  ylab("Average # of RNA molecules")
+
+```
+
+
+Should be a straight line with slope = rate!
+
+Could also plot distribution of points at each time:
+
+```{r}
+library(dplyr)
+library(ggplot2)
+
+### I went with calculating average for range of times
+time_vect <- rep(
+  seq(from = 1, to = 100, length.out = 10),
+  each = 100
+)
+
+RNA_t <- sapply(
+  time_vect,
+  function(x){
+    simulate_transcription(x, rate = 1)
+  }
+)
+
+tibble(
+  time = time_vect,
+  RNA = RNA_t
+) %>%
+  ggplot(
+    aes(x = time,
+        y = RNA)
+  ) +
+  geom_point() + 
+  theme_classic() + 
+  xlab("Time") + 
+  ylab("Average # of RNA molecules")
+
+```
+
+
+## Challenge 1: Simulate RNA synthesis and degradation
+
+Simulate RNA synthesis and degradation, making a plot of the amount of un-degraded RNA as a function of time. This is known as a birth-death process. Some things you will need to know:
+
+1. If you have multiple processes whose time until the next event is exponentially distributed, the time until any of these events occurs is also exponentially distributed, with `rate` = sum of the rates of all the individual exponential distributions. 
+2. If you have multiple processes whose time until the next event is exponentially distributed, the probability that event i is the next event = $rate_i /\sum rate_j$ where `rate_i` represents the rate parameter of occurrence for the ith event, and the sum is over the rates of all of the processes' exponential distributions.
+
+
+```{r}
+
+simulate_SynthAndDeg <- function(total_time, ksyn, kdeg){
+  
+  current_t <- 0
+  RNAs <- 0
+  
+
+  while(current_t < total_time){
+    
+    # Total reaction rate
+    rate <- ksyn + kdeg*RNAs
+    
+    # Probabilty that next reaction is degradation
+    P_deg <- (RNAs*kdeg) / (RNAs*kdeg + ksyn)
+  
+    
+    next_rxn <- rexp(1, rate = rate)
+  
+    
+    current_t <- current_t + next_rxn
+    
+    if(current_t < total_time){
+        
+      if(runif(1) < P_deg){
+        
+        # Degradation of one RNA
+        RNAs <- RNAs - 1
+        
+      }else{
+        
+        # Synthesis of one RNA
+        RNAs <- RNAs + 1
+        
+      }
+      
+    }
+    
+  }
+  
+  return(RNAs)
+  
+}
+
+
+library(dplyr)
+library(ggplot2)
+
+### I went with calculating average for range of times
+time_vect <- rep(
+  seq(from = 1, to = 100, length.out = 10),
+  each = 1000
+)
+
+RNA_t <- sapply(
+  time_vect,
+  function(x){
+    simulate_SynthAndDeg(x, ksyn = 10, kdeg = 0.1)
+  }
+)
+
+tibble(
+  time = time_vect,
+  RNA = RNA_t
+) %>%
+  ggplot(
+    aes(x = time,
+        y = RNA)
+  ) +
+  geom_point() + 
+  theme_classic() + 
+  xlab("Time") + 
+  ylab("Average # of RNA molecules")
+
+
+```
+
+Should plateau to an average value of around ksyn / kdeg, which is the steady-state level of RNA. Rate at which this plateau is reached is entirely determined by kdeg.
+
+
+## Challenge 2: Simulate RNA-seq data
+
+Try and simulate a count matrix that has similar properties to that of the count matrix you have worked with previously on Canvas. This is a fairly open-ended exercise and is meant to give you practice thinking carefully about modeling data with probability distributions. Compare your simulated data to the real thing, making some plots to assess their similarity.
+
+```{r}
+library(airway)
+library(dplyr)
+library(ggplot2)
+
+# Replicates (same dex treatment)
+real_count_matrix <- assays(airway)[[1]][,c(1, 3, 5, 7)]
+
+# Get distribution of mean read counts
+means <- rowSums(real_count_matrix) / ncol(real_count_matrix)
+
+# Get distribution of fractions of reads coming from
+# each expressed genes
+fractions <- means[means > 0] / sum(means)
+
+# What is average and variance?
+avg_fxn <- mean(fractions)
+var_fxn <- var(fractions)
+
+# Beta distribution parameters that capture distribution
+# of fractions. You could do this by eye, but this is
+# a fit derived from the method of moments:
+# https://statproofbook.github.io/P/beta-mome.html
+alpha <- avg_fxn * (((avg_fxn * (1-avg_fxn))/var_fxn) - 1)
+beta <- alpha * (1/avg_fxn - 1)
+
+
+simulate_rnaseq <- function(
+    ngenes = 1000,
+    nreps = 3,
+    sequencing_depth = ngenes * 1000,
+    fxn_alpha = alpha,
+    fxn_beta = beta,
+    dispersion = 100
+){
+  
+  ### Simulate distribution of means
+  mus <- sequencing_depth * rbeta(ngenes, fxn_alpha, fxn_beta)
+  
+  
+  ### Simulate RNA-seq data
+  reads_1samp <- rnbinom(
+    ngenes,
+    size = dispersion,
+    mu = mus
+  )
+  
+}
+
+```
+
+
+Describe and defend your modeling choices below:
+
+## Challenge 3: Get creative
+
+Describe a process or type of data that you would like to 
+simulate:
+
+No concrete answer here. I guess I'll just use the example of my whole blog post on simulating a type of data I have worked with heavily during my PhD [here](https://isaacvock.github.io/posts/post-with-code/).

@@ -1,0 +1,304 @@
+---
+title: "DESeq2 Problem Set"
+format: html
+editor: visual
+---
+
+## Quarto
+
+Quarto enables you to weave together content and executable code into a finished document. To learn more about Quarto see <https://quarto.org>.
+
+## Required problem
+
+Perform a differential expression analysis on the airway dataset, fitting the model `~dex-1` (group samples by dexamethasone treated/untreated and don't include an intercept term). Use the output of your analysis of the dexamethasone treated vs. untreated comparison to make a Volcano plot (x-axis = log2FoldChange; y-axis = -log10(padj)) where you color points by which of the three groups of genes they fall into:
+
+1. Upregulated (padj < 0.05 and log2FoldChange > 0.5)
+2. Downregulated (padj < 0.05 and log2FoldChange < -0.5)
+3. No high confidence change (padj > 0.05 or |log2FoldChange| < 0.5)
+
+Choose whatever color scheme you would like for these three groups.
+
+Add red dotted lines at the two log2FoldChange cutoffs (0.5 and -0.5 on the x-axis) and the padj cutoff (-log10(0.05)
+on the y-axis). Check out Canvas for an example of what this plot should
+end up looking like (in the DEA folder; Example_plot_DEA_Problem_set.png).
+
+
+```{r}
+library(ggplot2)
+library(DESeq2)
+library(airway)
+
+# Load airway data
+data(airway)
+countMatrix <- round(assays(airway)$counts)
+metadata <- colData(airway)
+
+
+```
+
+
+## Challenge problem setup
+
+Some of the challenge problems below use simulated data generated with the following
+function. Thus, run this before attempting the challenge problems:
+
+```{r}
+### Helper function used in simulation code
+inv_logit <- function(x) exp(x) / (1 + exp(x))
+
+
+### Simulate RNA-seq count matrix
+#'
+#' Simulates a read count matrix with `num_genes` rows and `num_replicates*2` columns. Of the `num_genes` genes simulated,
+#' `num_sig` will be significantly differentially expressed. The genes
+#' are creatively named like "Genei", where i is a number from 1 to `num_genes`. Genes 1 to `num_sig` will be the differentially expressed genes, and genes (`num_sig + 1`) to `num_genes` will be **NOT** differentially expressed. For simplicity, only two biological conditions, referred to as "Untreated" and "Treated", are simulated.
+#' 
+#' RNA-seq is a measure of relative RNA abundance. Thus, for each gene in each of the two simulated biological conditions, a random number will be drawn representing the average molecular abundance of that RNA. The average number of reads simulated for that gene is then the total number of simulated reads (`depth`) * the gene's fractional abundance, calculated as its molecular abundance divided by the sum of all of the other molecular abundances.
+#' 
+#'
+#' @param num_genes Number of genes to simulate
+#' @param num_replicates Number of replicates to simulate for each of the two simulated biological conditions.
+#' @param depth Total number of reads to simulate. 
+#' @param num_sig Number of differentially expressed genes to simulate.
+#' @param L2FC_mean Average L2FC(RNA) for differentially expressed genes. By default, distribution of L2FC's is symmetric about 0, with just as much upregulation as downregulation.
+#' @param L2FC_sd Standard deviation of L2FC's for differentially expressed genes. Larger values means larger average effect sizes.
+#' @param dispersion Dispersion parameter used for negative binomial
+#' read count simulation (`size` parameter in `rnbinom()`).
+#' @param RNA_percentage_lmean The levels of an RNA will be drawn from
+#' a logit-Normal distribution with this logit mean. Bit tricky to intuit values of it, and the mean doesn't actually effect much as this will get turned into a fraction by dividing by the sum of all values drawn from this distribution.
+#' @param RNA_percentage_lsd The levels of RNA will be drawn from a logit-Normal distribution with this logit sd.
+#' @return A list with 3 elements: 1) `count_matrix`, the simulated count matrix with `num_genes` rows and `num_replicates`*2 columns; 2) `metadata_df`, a data frame with one column, "condition", denoting whether each sample (the row names of the data frame) is from the "Untreated" or "Treated" condition; 3) `ground_truth`, a tibble with columns "Gene" (the name of the simulated gene), "true_L2FC" (the true log2-fold change in molecular abundance between untreated and treated; i.e., true numerator of the test statistic), and "true_se" (the true replicate to total standard deviation of the difference in sample means; i.e., true denominator of the test statistic).
+simulate_rnaseq <- function(num_genes = 10000,
+                            num_replicates = 3,
+                            depth = num_genes * 1000,
+                            num_sig = round(num_genes * 0.1),
+                            L2FC_mean = 0,
+                            L2FC_sd = 1,
+                            dispersion = 75,
+                            RNA_percentage_lmean = -11.5,
+                            RNA_percentage_lsd = 1.25){
+
+  # log2-fold changes in RNA levels
+  L2FCs <- c(
+    rnorm(num_sig, mean = L2FC_mean, sd = L2FC_sd),
+    rep(0, times = num_genes - num_sig)
+  )
+
+  # What percentage of reads should come from each RNA (on average)
+  RNA_levels_ctl <- rnorm(num_genes,
+                      mean = RNA_percentage_lmean,
+                      sd = RNA_percentage_lsd)
+
+  RNA_percentages_ctl <- inv_logit(RNA_levels_ctl) / sum(inv_logit(RNA_levels_ctl))
+  RNA_percentages_exp <- (inv_logit(RNA_levels_ctl) * (2 ^ L2FCs)) / sum(inv_logit(RNA_levels_ctl ) * (2 ^ L2FCs))
+
+
+  # Average read counts in each condition
+  avg_readcounts_ctl <- RNA_percentages_ctl * depth
+  avg_readcounts_exp <- RNA_percentages_exp * depth
+
+  # Simulate read counts from negative binomials
+  ctl_readcounts <- rnbinom(
+    num_genes * num_replicates,
+    mu = rep(avg_readcounts_ctl, each = num_replicates),
+    size = dispersion
+  )
+
+  exp_readcounts <- rnbinom(
+    num_genes * num_replicates,
+    mu = rep(avg_readcounts_exp, each = num_replicates),
+    size = dispersion
+  )
+
+  # Construct count matrix
+  simulated_cntmat_ctl <- matrix(ctl_readcounts,
+                             nrow = num_genes,
+                             ncol = num_replicates,
+                             byrow = TRUE)
+
+  simulated_cntmat_exp <- matrix(
+    exp_readcounts,
+    nrow = num_genes,
+    ncol = num_replicates,
+    byrow = TRUE
+  )
+
+  simulated_cntmat <- cbind(simulated_cntmat_ctl, simulated_cntmat_exp)
+
+  rownames(simulated_cntmat) <- paste0("Gene", 1:nrow(simulated_cntmat))
+  colnames(simulated_cntmat) <- paste0("Sample", 1:ncol(simulated_cntmat))
+
+
+  # Save metadata about each sample
+  metadf <- data.frame(
+    condition = factor(rep(
+      c("Untreated", "Treated"),
+      each = num_replicates
+    ),
+    levels = c("Untreated", "Treated"))
+  )
+  rownames(metadf) <- colnames(simulated_cntmat)
+
+
+  # Calculate true difference of means standard error
+  sds_ctl <- avg_readcounts_ctl + (avg_readcounts_ctl^2)/dispersion
+  sds_exp <- avg_readcounts_exp + (avg_readcounts_exp^2)/dispersion
+  sds <- sqrt((sds_ctl^2)/num_replicates + (sds_exp^2)/num_replicates)
+
+  return(list(
+    count_matrix = simulated_cntmat,
+    metadata_df = metadf,
+    ground_truth = dplyr::tibble(
+      Gene = rownames(simulated_cntmat),
+      true_L2FC = L2FCs,
+      true_se = sds
+    )
+  ))
+
+}
+```
+
+
+## Challenge problem 1
+
+Analyze the airway dataset fitting two different models:
+
+1. `~dex-1`: model you should have fit in the required problem, assessing the average impact of dexamethosone treatment
+2. `~dex+cell-1`: a model regressing out the patient-to-patient gene expression differences.
+
+Make a plot comparing the log2FoldChange's for each gene in these two analyses. Are there any large differences in estimated fold change? Does the conclusion of up/downregulation for any genes change when you use this alternate model?
+
+```{r}
+
+```
+
+
+## Challenge problem 2: Read count normalization
+
+This is technically the last exercise in the Day3_Details.qmd file on Canvas,
+but we didn't get to it in class, so I am making it a challenge problem here. If
+you completed this exercise, feel free to copy and paste your solution below.
+
+Run DESeq2 with three normalization strategies on 2 different simulate datasets:
+
+1. Library size normalization: as the number of reads in all samples is about the
+same in this simulation, this means setting the DESeq2 sizeFactors to all 1's
+2. Default DESeq2 normalizatoin: don't change anything, just run DESeq2 like normal
+3. Spike-in normalization: use SpikeIn_mat (the spike-in read count matrix in the
+code below) to get sizeFactors and use these for analysis of non-spike-in reads.
+
+In each case make an MA plot with DESeq2's `plotMA()` function. In both cases,
+you are hoping to see mostly downregulation as that is what is being simulated.
+In the first simulation, there are 1,000 downregulated genes, and in the
+second there 9,000 downregulated genes. 
+
+```{r}
+library(DESeq2)
+
+##### 1st test of normalization strategies #####
+
+set.seed(456)
+simulation_test1 <- simulate_rnaseq(L2FC_mean = -1,
+                                   L2FC_sd = 0.1,
+                                   num_sig = 1000,
+                                   spike_ins = TRUE)
+
+SpikeIn_mat <- simulation_test1$count_matrix[
+  grepl("SpikeIn", rownames(simulation_test1$count_matrix)),
+]
+
+Cnt_mat <- simulation_test1$count_matrix[
+  !grepl("SpikeIn", rownames(simulation_test1$count_matrix)),
+]
+
+### Library size normalization
+
+
+
+### Default DEseq2 normalization
+
+
+
+### Spike-in normalization
+
+
+
+##### 2nd test of normalization strategies #####
+
+simulation_test1 <- simulate_rnaseq(L2FC_mean = -1,
+                                   L2FC_sd = 0.1,
+                                   num_sig = 5000,
+                                   spike_ins = TRUE)
+
+SpikeIn_mat <- simulation_test1$count_matrix[
+  grepl("SpikeIn", rownames(simulation_test1$count_matrix)),
+]
+
+Cnt_mat <- simulation_test1$count_matrix[
+  !grepl("SpikeIn", rownames(simulation_test1$count_matrix)),
+]
+
+### Library size normalization
+
+
+### Default DEseq2 normalization
+
+
+### Spike-in normalization
+
+
+```
+
+Did all of the normalization strategies give similar results in both cases? If
+not, what was different?
+
+## Challenge problem 3: Building DESeq2
+
+In class, we got pretty close to a model with DESeq2 like performance. Let's see if we can take it over the finish line by implementing the following strategy to calculate the denominator of your test statistic:
+
+- The denominator should be the total standard deviation of the log2FoldChange assuming the read counts follow a negative binomial distribution. This looks like (see Day2 slides for details):
+
+$$
+\begin{align}
+
+\text{denominator} &= \sqrt{\frac{C}{\text{avg. reads}} + D} \\
+C &= \frac{2*\text{log}_{2}(e)}{\text{number of replicates}} \\
+D &= \frac{2}{\phi*(\text{number of replicates})}
+
+\end{align}
+$$
+
+- $\text{avg. reads}$ is the average read count across **all** replicates (treated and untreated). $\text{number of replicates}$ is the number of replicates of each condition (3 by default in our simulations).
+
+
+The "only" thing you have to estimate for each gene then is $\phi$, which is the dispersion parameter of the negative binomial distribution. Do this by:
+
+- Start by trying to estimate $\phi$ for each gene using the method of moments. This means finding estimates for the average read counts and $\phi$ such that the mean and variance of your read counts matches that of the expected value and variance of a negative binomial distribution with these parameters:
+
+$$
+\begin{align}
+\mu &= \text{avg. read counts} \\
+\phi &= \frac{\mu^2}{(\text{var. of read counts}) - \mu}
+\end{align}
+$$
+- $\text{var. of read counts}$ can be calculated by passing the vector of read counts to R's `var()` function (i.e., it is the sample variance of the read counts). In the $\phi$ equation, you can plug in your estimate for $\mu$ (the average read count for that gene).
+- This can yield negative values for $\phi$, which are technically forbidden. Throw these out and fit the following curve to the non-negative $\phi$ values (estimating $a$ and $b$:
+
+$$
+\begin{align}
+1/\phi &= \frac{a}{\text{avg. read counts}} + b
+\end{align}
+$$
+- For each gene, your estimate for $phi$ is now either: i) the trendline if your initial noisy estimate is negative or higher than what the trendline predicts; or ii) the initial noisy estimate if the trendlines is higher than this estimate. This is more similar to the strategy employed in the original DESeq (rather than the updated DESeq2), but it is easier to implement than what DESeq2 actually does
+
+You can then use your gene-specific $phi$ estimates to calculate the test statistic denominator described above. How does the FDR and Power for this strategy compare to DESeq2 on our simulated data?
+
+```{r}
+# Simulate a dataset to analyze and test your strategy on
+set.seed(1234)
+simulated_data <- simulate_rnaseq()
+
+
+```
+
+

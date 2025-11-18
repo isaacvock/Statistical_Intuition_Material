@@ -1,0 +1,77 @@
+---
+title: "Intro to Probability Distributions"
+format: 
+  html:
+    toc: true
+editor: visual
+---
+
+## Overview
+
+Data is plagued by randomness. Every time we repeat an experiment, no matter how faithfully we replicate our protocols/conditions/interventions, we seem to get a different result. This randomness is the key challenge that necessitates statistics as a discipline. The "solution" that statistics proposes is to come up with ways to describe, or **model**, common types of randomness that show up. The tools for this task are known as **probability distributions**, and are what we will spend the entirety of this unit discussing.
+
+You will be given a new Quarto file for each class this week, and will submit all of your filled out files the Wednesday (2/12) following this unit's close. You will not be graded on correctness. This is just an opportunity to prove your engagement with the material by trying your hand at each of the exercises prompted below. For each exercise, try and write code to generate a plot, or two, or three, to answer the questions posed in each exercise. Write some text below your R code to jot down your thoughts about the conclusions you drew from these plots or any other analyses you performed.
+
+## Day 1: Random Number Generators and Distributions
+
+### Exercise 1: Two flavors of randomness
+
+To illustrate some general facts about randomness, we will start by working with two functions in R: `rbinom()` and `runif()`. These are two of many "random number generators" (RNGs) in R. As we will learn in this unit, there isn't just one kind of randomness, so there isn't just one RNG.
+
+Both functions have a required parameter called `n`, which is the number of numbers that gets generated. The other parameters are unique to each RNG.
+
+Parameters unique to `rbinom()` are:
+
+1.  `size`: Must be an integer in \[0, Inf) (this means that it has a lower limit of 0 and an upper limit of Infinity, but can't be set equal to `Inf`, R's version of infinity).
+2.  `prob`: Must be a real number in \[0, 1\]
+
+Parameters unique to `runif()` are:
+
+1.  `min`: Must be a real number in (-Inf, Inf) (so any real number).
+2.  `max`: Must be a real number in (-Inf, Inf), and must be greater than or equal to than `min` (`max` \>= `min`)
+
+Write some code to visualize the output of `rbinom()` and `runif()` with different parameter values (hint: histograms will be very helpful). Below your code, write some thoughts about what you learned from these investigations. You can use the questions below for inspiration:
+
+1.  If you make histograms using the output of `rbinom()` or `runif()` for different values of `n`, what do you see as `n` increases? What if you do the same thing for different parameters?
+2.  How do `prob` and `size` impact the output of `rbinom`?
+3.  How do `min` and `max` impact the output of `runif()`?
+4.  In what ways are the output of `rbinom()` and `runif()` similar?
+5.  In what ways are their output different?
+
+```{r}
+### Your code goes in this block!
+
+```
+
+### Exercise 2: Density/mass functions
+
+Every random generator comes with 3 other related functions. They share the same suffix and start with either `d`, `p`, or `q`:
+
+1.  `dbinom()`, `pbinom()`, and `qbinom()` for `rbinom()`.
+2.  `dunif()`, `punif()`, and `qunif()` for `runif()`.
+
+They all have the same parameters, though contain one or two extra parameters:
+
+1.  `d*()` functions contain a parameter called `log` set to `FALSE` by default.
+2.  `p*()` and `q*()` functions contain parameters called `lower.tail` and `log.p`, both set to `FALSE` by default.
+
+Explore `dbinom` and `dunif` by following this prompt:
+
+Compare a plot of `dbinom()` with `x` ranging from 0 to `size` to a histogram of `rbinom(n = 1000, size = size)` (and whatever `prob` you want). Now do the same with `dunif()` and `runif()`. How are the `d*()` and `r*()` derived plots similar? How are they different?
+
+```{r}
+
+```
+
+### Exercise 3: Properties of RNGs
+
+Functions like `mean()` and `median()` tell you something about where the "center" of your data is. Functions like `sd()`, `var()`, `mad()`, and `IQR()` tell you something about how much variability their is in your data. Different RNGs, and different parameter settings within the same RNG, can yield different centers and different amounts of variability. Explore that in this exercise by considering the following questions (**ADVICE**: Make sure you use a pretty large `n` for this exercise, like 1000 or more):
+
+1.  How does the `mean()` of data generated from `runif()` change as you change `min` and `max`?
+2.  How does the `sd()` of data generated from `runif()` change as you change `min` and `max`?
+3.  How do `mean()` and `sd()` change for data generated from `rbinom()` as you change `prob` and `size`?
+
+```{r}
+
+
+```

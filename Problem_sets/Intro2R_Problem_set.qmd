@@ -1,0 +1,373 @@
+---
+title: "Intro to R problem set"
+format: 
+  html:
+    toc: true
+editor: visual
+---
+
+## Introduction
+
+This is the problem set for Unit 2: Intro to R. You will turn in an R script
+with one section for each problem solved. There are two required problems and
+two extra credit "Bonus Problems". Your script should thus look something like:
+
+```{r}
+#| eval: false
+### Purpose of this script
+## Solutions to Intro to R problem set
+
+
+# Solution to problem 1 ------------------------------------------------------
+
+...
+
+
+# Solution to problem 2 ------------------------------------------------------
+
+...
+
+
+```
+
+In a couple weeks we'll be talking about linear regression. This problem will give you a sneak peak into how to perform this kind of analysis in R, while also being an introduction to how to "simulate data", and why that might be useful (something we will talk more about
+over the next couple weeks).
+
+## Setup
+
+You will create the dataset for this problem set. It will be a fake RNA-seq dataset with two conditions: "Control" and "Treatment". There will be 3 genes worth of data, and you will perform some simple analyses of this data
+
+```{r}
+library(dplyr)
+
+# Set seed to make sure that data is same as that used in example plots
+set.seed(478)
+
+### Simulation parameters
+
+control_means <- c(10, 1000, 10000)
+treatment_means <- c(15, 1000, 9900)
+
+### Code to simulate data
+RNAseq_data <- tibble(
+  Gene_ID = rep(1:3, each = 6),
+  condition = rep(rep(c("Control", "Treatment"),
+                  each = 3), times = 3)
+) %>%
+  # Determine how many reads should be simulated on average
+  # for each sample + gene
+  mutate(
+    avg_reads = case_when(
+      condition == "Control" ~ control_means[Gene_ID],
+      condition == "Treatment" ~ treatment_means[Gene_ID]
+    )
+  ) %>%
+  # Simulate read counts
+  mutate(
+    reads = rnbinom(n = 3*6,
+                    mu = avg_reads,
+                    size = 100)
+  ) %>%
+  dplyr::select(-avg_reads)
+
+```
+
+
+## Problem 1
+
+Reproduce the following plot:
+
+```{r}
+#| echo: false
+#| fig-height: 5
+library(ggplot2)
+
+Refactored_RNAseq_data <- RNAseq_data %>%
+        mutate(Gene_ID = factor(paste0("Gene",Gene_ID)),
+             condition = factor(condition,
+                                levels = c("Control", "Treatment")))
+
+avg_data <- Refactored_RNAseq_data %>%
+      mutate(Gene_ID = factor(Gene_ID),
+             condition = factor(condition,
+                                levels = c("Control", "Treatment"))) %>%
+      group_by(Gene_ID, condition) %>%
+      summarise(avg_reads = mean(log10(reads + 1)),
+                sd_reads = sd(log10(reads + 1)),
+                .groups = "drop")
+
+set.seed(44)
+ggplot() + 
+  geom_jitter(data = Refactored_RNAseq_data,
+              aes(x = condition,
+                  y = log10(reads + 1),
+                  color = condition),
+              width = 0.5,
+              height = 0) + 
+  scale_color_manual(
+    values = c("darkgray", "darkred")
+  ) +
+  geom_errorbar(
+    data = avg_data,
+    aes(ymin = avg_reads - sd_reads*3/sqrt(3),
+        ymax = avg_reads + sd_reads*3/sqrt(3),
+        x = condition),
+    width = 0.6
+  ) +
+  facet_grid(
+    cols = vars(Gene_ID)
+  ) + 
+  geom_point(
+    data = avg_data,
+    aes(x = condition,
+        y = avg_reads)
+  ) + 
+  theme_classic() + 
+  xlab("Condition") + 
+  ylab("log10(reads + 1)") +
+  coord_cartesian(
+    ylim = c(0, 4.5)
+  ) +
+  theme(legend.position="bottom")
+```
+
+Plot details:
+
+- x-axis is "condition"
+- y-axis for jitter plot is log10 of read counts + 1
+- y-axis limits are from 0 to 4.5 (see `ylim()` or `coord_cartesian()` functions for how to set this).
+- Jitter plot points are colored by condition, `darkgray` for "Control" and 
+`darkred` for "Treatment".
+- Width used in jitter plot is 0.5, and height is 0. I set the RNG seed to 44 (with `set.seed(44)`) before running the relevant ggplot() code in order to get this exact jitter pattern. You don't need to reproduce the jitter exactly though, but feel free to do the same if you want to.
+- Error bar width is set to 0.6
+  - Check out `geom_errorbar()` for how to make these.
+- Plot is "faceted" by "Gene ID", which is the original Gene_ID column with the
+string "Gene" pasted in front.
+  - Read more about "faceting" [here](https://ggplot2.tidyverse.org/reference/facet_grid.html). 
+  Faceting means that there are multiple copies of the same x- and y-axis, one 
+  for each value of a specified column or set of columns.
+  - Check out the `paste0()` function in base R to see one way to get the new "Gene ID" column.
+- There is also a single point for each condition/gene combo that represents the average
+value of all of the replicate log10(reads + 1).
+  - Check out the `mean()` function for calculating averages.
+- Finally, there is an errorbar representing 3 standard errors above and below the mean.
+  - Standard error = standard deviation / sqrt(# of replicates)
+  - Standard deviations can be calculated with the `sd()` function.
+
+Plot hints:
+
+  - You can position the legend by adding `theme(legend.position = "bottom")` to your ggplot.
+  - Your previous plots have probably been made with a call to `ggplot()` that looks
+  something like: `ggplot(data = YourData, aes(...))`. The data present in `YourData` and
+  the x- and y- variables specified in `aes()` then get passed to all of your `geom_*()` calls.
+  In this case though, you are plotting
+  two different datasets: 1) the read counts in each replicate and 2) the averages +
+  standard errors. One way to accomplish this is to instead provide separate
+  data frames and aesthetics to each `geom()`, like:
+  
+  
+```{r}
+#| eval: false
+ggplot() +
+  geom_jitter(data = YourData_1, aes(...)) + 
+  geom_point(data = YourData_2, aes(...)) +
+  ...
+```
+
+  - `scale_color_manual()` can be used to set the colors used when coloring by a 
+  categorical variable (e.g., a factor with a set number of levels).
+
+
+## Problem 2
+
+`lm()` is a function in R designed to fit a linear model to your data. Use it to
+analyze Gene1's data as such:
+
+```{r}
+#| echo: false
+filtered_data <- RNAseq_data %>%
+  filter(Gene_ID == 1)
+```
+
+
+```{r}
+lmfit <- lm(
+  log10(reads + 1) ~ condition - 1,
+  data = filtered_data
+) %>% summary()
+```
+
+where filtered data is your RNAseq data with only data for Gene_ID == 1 present.
+
+Use this fit to reproduce the following plot:
+
+```{r}
+#| echo: false
+
+lm_data <- bind_rows(
+  filtered_data %>%
+    group_by(condition) %>%
+    summarise(estimate = mean(log10(reads + 1)),
+              se = sd(log10(reads + 1))/sqrt(3)) %>%
+    mutate(method = "averages"),
+  tibble(
+    condition = factor(c("Control", "Treatment"), levels = c("Control", "Treatment")),
+    estimate = lmfit$coefficients[,"Estimate"],
+    se = lmfit$coefficients[,"Std. Error"],
+    method = "lm()"
+  )
+) 
+
+lm_data %>%
+  ggplot(
+    aes(x = condition,
+        y = estimate)
+  ) +
+  geom_point() + 
+  geom_errorbar(
+    aes(
+      ymin = estimate - 3*se,
+      ymax = estimate + 3*se
+    ),
+    width = 0.4
+  ) +
+  facet_grid(
+    cols = vars(method)
+  ) +
+  theme_classic() +
+  coord_cartesian(
+    ylim = c(0, 2)
+  ) +
+  ylab("Estimate") +
+  xlab("Condition")
+
+
+```
+
+Plot details/hints: 
+
+- This plot compares the average and standard error for Gene1 calculated like you did for Problem 1 to related parameters extracted from `lm()`'s output.
+
+- The plot is faceted by a column that has value "averages" for estimates and standard errors that come from your Problem 1 calculation strategy, and value "lm()" for those coming from `lm()`.
+
+- y-axis for the points is either the average log10(reads + 1) (for facet parameter value
+"averages") or the related estimate from `lm()`. You can make a table from the `lm()` output for this plot like:
+
+```{r}
+lmtable <- tibble(
+    condition = factor(c("Control", "Treatment"), levels = c("Control", "Treatment")),
+    estimate = lmfit$coefficients[,"Estimate"],
+    se = lmfit$coefficients[,"Std. Error"],
+    method = "lm()"
+  )
+```
+
+- The table made from `lm()` can be combined with the table of manual averages and standard errors with `bind_rows(df1, df2)`, where `df1` and `df2` are two data frames that you want to combine by stitching one on top of the other. Just make sure that all of the shared columns have the same name in the two data frames before running this!
+
+- Error bar widths in this case were set to 0.4.
+
+- The y-axis ranges from 0 to 2.
+
+
+
+## Bonus problem 1
+
+Analyze all of your simulated data with `lm()`, and reproduce the following plot:
+
+```{r}
+#| echo: false
+
+library(purrr)
+library(broom)
+
+full_lmdata <- RNAseq_data %>%
+  mutate(Gene_ID = factor(paste0("Gene", Gene_ID)),
+         condition = factor(condition,
+                            levels = c("Control", "Treatment"))) %>%
+  group_by(Gene_ID) %>%
+  do(tidy(lm(log10(reads + 1) ~ condition - 1, data = .))) %>%
+  dplyr::select(Gene_ID, term, estimate, std.error) %>%
+  dplyr::mutate(
+    condition = factor(gsub("condition", "", term), levels = c("Control", "Treatment")),
+    method = factor("lm()", levels = c("averages", "lm()"))
+  ) %>%
+  dplyr::rename(
+    se = std.error
+  ) %>%
+  dplyr::select(-term)
+
+
+full_avg <- RNAseq_data %>%
+      mutate(Gene_ID = factor(paste0("Gene", Gene_ID)),
+             condition = factor(condition,
+                                levels = c("Control", "Treatment"))) %>%
+      group_by(Gene_ID, condition) %>%
+      summarise(estimate = mean(log10(reads + 1)),
+                se = sd(log10(reads + 1)) / sqrt(3),
+                method = factor("averages",
+                                levels = c("averages", "lm()")),
+                .groups = "drop")
+
+
+bind_rows(
+  full_avg,
+  full_lmdata
+) %>%
+  ggplot(
+    aes(x = interaction(condition, method),
+        y = estimate)
+  ) +
+  geom_point() + 
+  geom_errorbar(
+    aes(
+      ymin = estimate - 3*se,
+      ymax = estimate + 3*se
+    ),
+    width = 0.4
+  ) +
+  facet_grid(
+    rows = vars(Gene_ID),
+    scales = "free"
+  ) +
+  theme_classic() +
+  ylab("Estimate") +
+  xlab("Condition.Method")
+```
+
+
+Plot details/hints:
+
+- The x-axis is `interaction(condition, method)`, where `method` is a column of the input table that has values of "averages" for estimates from the Problem 1 strategy and values of "lm()" for estimates from `lm()`. 
+- I am faceting the rows by Gene_ID here, and allowing the y-axis ranges to differ between the rows. See the `scales` parameter of `facet_grid()` to see how I accomplished this. **If you want a real challenge (for even more extra credit), figure out how to set each of the y-axes in this plot individually so that the minimum value is always 0 and the maximum values are 2, 3.5, and 4.5 for Gene_ID 1, 2, and 3, respectively.**
+- There are some inelegant, simple ways to make the table of `lm()` estimates for each
+gene, but if you look up the [broom package's](https://broom.tidymodels.org/) `tidy()` function, you may find a better, more elegant way.
+
+
+## Bonus problem 2
+
+Write a function that generalizes the simulation presented above. Your function
+definition should look like:
+
+```{r}
+#| eval: false
+
+Simulate_RNAseq <- function(
+    ngenes = 3,
+    nreplicates = 3,
+    control_means = runif(ngenes, 10, 10000),
+    treatment_means = runif(ngenes, 10, 10000),
+    size = 100 # To be passed to `rnbinom(..., size = size)`
+){
+  ...
+}
+```
+
+That is to say, you should be able to adjust the number of genes and 
+number of replicates in your simulation, and there should be defaults set for the vector of control and treatment means.
+
+Use this simulation to investigate something of your choice. What you investigate is completely up to you, just make sure your answer includes code to make a plot or two to show the results of your investigation. Some things you might look into include:
+
+1. How changing the `size` parameter of the random number generator used to generate read counts (`rnbinom()`) impacts the simulated data.
+2. How often error bars don't overlap by chance for genes with same average read count in the control and treatment. 
+3. How the rate of error bar non-overlap varies as a function of control mean.
+4. Anything else that strikes your fancy.

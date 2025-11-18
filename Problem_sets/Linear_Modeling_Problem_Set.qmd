@@ -1,0 +1,128 @@
+---
+title: "Linear Modeling Problem Set"
+format: html
+editor: visual
+---
+
+## Problem 1: The terrors of multi-colinearity
+
+Assume you are trying to predict someone's height given the length of their
+legs. Simulate the situation as follows:
+
+1. Simulate an individual's height from a normal distribution using a mean of
+1.75 (meters) and standard deviation of 0.2.
+2. Simulate for each individual the proportion of their height contributed
+by their legs, drawing from this a uniform distribution with min = 0.4 and 
+max = 0.5.
+3. Simulate their left leg length by multiplying their height by the proportion
+calculated in step 2, and adding a bit of measurement noise (normal distribution
+with mean 0 and sd 0.01).
+4. Do the same for their right leg length.
+5. Fit the following models:
+  - `height ~ left_leg_len + right_leg_len`
+  - `height ~ left_leg_len`
+  - `height ~ right_leg_len`
+  
+
+```{r}
+
+```
+
+
+Notice anything weird? When interpreting these results, remember that a multi-linear regression parameter
+estimate is interpreted as how strongly correlated x is with y when holding all
+other predictors constant. Using this fact, explain why you see the result that
+you do:
+
+The lesson here is that when two predictor variables are very strongly correlated,
+including both in a model may lead to confusion. While this particular example
+is a bit contrived, colinearity is everywhere and can have weird impacts if not
+accounted for when deciding what features to include in your model.
+
+
+## Problem 2: Testing causal models
+
+You are tasked with deducing a "gene regulatory network" (GRN). This is a diagram
+that describes how various genes regulate eachother. In this case, there are no
+complicated feed back loops, so the GRN is representable as a DAG. In addition,
+every instance of regulation is positive regulation, so an arrow from gene A to
+gene B implies that gene A acts to increase the expression of gene B.
+
+The code below downloads data with the levels of expressions of 4 genes across
+100 different biological conditions. Given your vast biochemical knowledge,
+you have narrowed down the possible DAGs to 3 (see image, GRN_DAGs.png, on Canvas for depictions
+of these three possibilities; in Week7 folder). Perform some regressions to test which of these
+three best describes the data:
+
+```{r}
+gene_expressions <- read_csv("https://raw.githubusercontent.com/isaacvock/Statistical_Intuition_Book/refs/heads/main/Gene_expressions.csv")
+
+```
+
+
+Which DAG seems most likely: 
+
+
+## Challenge Problem 1: Machine Learning
+
+If you completed the challenge exercise from Day 3, you will have built a
+linear model to predict RNA abundance from a number of its features (e.g.,
+its length, number of exons, GC content, etc.). You can assess the accuracy of
+this model by calculating the mean squared error when comparing its predictions
+to the ground truth on the test set provided in that exercise. Your goal in this
+exercise is to beat this benchmark with the same training data. Read the documentation on
+and figure out how to implement the three following strategies, train the relevant
+model on the training data, and test it. Are you able to outperform your
+unsuspecting linear model?
+
+1. LASSO regression: Use the [glmnet](https://glmnet.stanford.edu/articles/glmnet.html) package to implement this strategy. If you
+want to learn more about how this method works, check out the following resources:
+  - [A complete understanding of LASSO regression](https://www.mygreatlearning.com/blog/understanding-of-lasso-regression/)
+  - [LASSO regression in simple English](https://medium.com/dssimplified/lasso-regression-in-simple-english-8558e354781c); also has
+  link to nice StatQuest video.
+
+2. Bayesian Adaptive Model Selection (BAS): Use the [BAS](https://merliseclyde.github.io/BAS/) package to implement this strategy.
+If you want to learn more about how this method works, check out the following resources:
+  - [Technical article](https://www.tandfonline.com/doi/abs/10.1198/jcgs.2010.09049)
+  - [Documentation](https://merliseclyde.github.io/BAS/reference/bas.lm.html) from BAS package that covers basic details
+
+3. XGBoost: This is the state-of-the-art non-neural network based machine learning
+algorithm for tabular regression tasks (i.e., input data is a table). Use the [xgboost](https://xgboost.readthedocs.io/en/stable/R-package/xgboostPresentation.html)
+package to implement this strategy. If you want to learn more about how this 
+method works, check out the following resources:
+  - [Nice introduction](https://xgboost.readthedocs.io/en/stable/tutorials/model.html) from the tool
+  - [StatQuest video](https://www.youtube.com/watch?v=OtD8wVaFm6E)
+
+
+```{r}
+
+
+```
+
+Which model performed best?
+
+## Challenge Problem 2: GLMs
+
+One of the assumptions of least squares regression is that your data is normally
+distributed. What if you are performing a differential expression analysis though,
+and are modeling discrete count data? Perhaps a different distribution (e.g.,
+a Poisson distribution) would be more appropriate. Swapping out the assumed data
+distribution gives rise to a method referred to as "generalized linear modeling",
+which will be next week's topic. Here, you will get your first taste of this method.
+
+Simulate categorical data, where the measured outcome (y-axis variable) is 
+Poisson distributed with mean 100. The categorical variable (x-axis) should have
+two values, and you should fit the linear model `y ~ x` using `lm()`. The p-value
+associated with the "slope" parameter (`x` parameter) is your estimate of the difference
+in average outcome between the two categories. Assess how well this strategy
+controls false positive rates at a given p-value, and how often this strategy
+calls true differences in mean y-value across a range of effect sizes 
+(i.e., the power of this test as a function of the true difference).
+
+Compare the FPR and Power for a home-brewed approach using `optim()` and maximizing
+the likelihood of a Poisson model of the data.
+
+```{r}
+
+```
+

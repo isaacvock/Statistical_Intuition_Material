@@ -1,0 +1,57 @@
+---
+title: "Hypothesis Testing Problem Set"
+format: html
+editor: visual
+---
+
+## Required problem: Perform a power analysis
+
+You are investigating differential gene expression with an RNA-seq experiment comparing a control group to a treatment group. For simplicity, you focus on a single gene that is known (from pilot data) to have a baseline expression of about 75 counts (on average) in the control group. You hypothesize that the treatment will increase the average read count to around 125.
+
+Assume that you are modeling the RNA-seq count data with a negative binomial distribution with dispersion (`size` parameter) of 50. Find the minimum number of replicates per group required to achieve 80% power to detect this 2-fold difference, when performing a two-tailed t-test with false positive rate (e.g., p-value cutoff) of 0.02.
+
+Solve this problem with both of these strategies, comparing the answers you get:
+
+1. Simulate data from this scenario. Run the simulation for multiple different
+replicate numbers until you get an average statistical power around 80%.
+2. Check out the `power.t.test()` function and figure out how you can use it
+to solve this problem.
+
+```{r}
+
+### SIMULATION:
+
+
+### power.t.test() SOLUTION:
+
+```
+
+Answer:
+
+
+## Challenge problem (extra credit): Perform a hardcore power analysis
+
+Now you want to extend your power analysis to a more realistic RNA-seq experiment where thousands of genes are simultaneously tested. Suppose you have pilot data suggesting that 10% of genes will be truly differentially expressed between control and treatment. The details of the experiment are as such:
+
+1. There are a mix of small and large effects among this 10%, with the distribution of effect sizes (log2-fold difference in average read count in the control vs. treated) being well modeled as a normal distribution with mean 0 and standard deviation 1. 
+
+2. The distribution of average gene-wise control sample read counts follows a Gamma distribution with parameters `shape = 150` and `rate = 1`.
+
+3. You can assume the dispersion parameter (`size` in `rnbinom`) is 50 for all genes. 
+
+How many replicates will you need to achieve a 35% statistical power while using a multiple-test adjusted p-value cutoff of 0.04? Determine this for the following testing strategies:
+
+1. Two-tailed t-test with the following multiple-test adjustments:
+  a. Benjamini-Hochberg ("BH" in p.adjust)
+  b. Bonferroni ("bonferroni" in p.adjust)
+  c. Holm ("holm" in p.adjust)
+2. Two-sided Wilcoxon Rank Sum test with the same three multiple-test adjustment strategies.
+
+
+```{r}
+
+
+```
+
+
+Answer:

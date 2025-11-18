@@ -1,0 +1,199 @@
+---
+title: "What's so special about DESeq2?"
+format: html
+editor: visual
+---
+
+## Introduction
+
+This week we explore differential expression analyses: identifying up and downregulated genes with RNA-seq data. On its surface, this seems trivial. "Just do a t-test on the raw read counts (or log read counts + 1, or something similar)". Why does this deserve entire dedicated R packages like DESeq2, edgeR, and limma, and why have these garnered massive user bases and hundreds of thousands of citations?
+
+Today, we find out why. By analyzing a simple simulated RNA-seq dataset 3 different ways, we will learn just how special these tools really are. Below, I have the function we will use to simulate data for this exercise, as well as a call to this function to create a dataset we will use throughout today's exercises. **RUN THIS CODE BLOCK BEFORE DOING ANYTHING ELSE**:
+
+```{r}
+
+### Helper function used in simulation code
+inv_logit <- function(x) exp(x) / (1 + exp(x))
+
+
+### Simulate RNA-seq count matrix
+#'
+#' Simulates a read count matrix with `num_genes` rows and `num_replicates*2` columns. Of the `num_genes` genes simulated,
+#' `num_sig` will be significantly differentially expressed. The genes
+#' are creatively named like "Genei", where i is a number from 1 to `num_genes`. Genes 1 to `num_sig` will be the differentially expressed genes, and genes (`num_sig + 1`) to `num_genes` will be **NOT** differentially expressed. For simplicity, only two biological conditions, referred to as "Untreated" and "Treated", are simulated.
+#' 
+#' RNA-seq is a measure of relative RNA abundance. Thus, for each gene in each of the two simulated biological conditions, a random number will be drawn representing the average molecular abundance of that RNA. The average number of reads simulated for that gene is then the total number of simulated reads (`depth`) * the gene's fractional abundance, calculated as its molecular abundance divided by the sum of all of the other molecular abundances.
+#' 
+#'
+#' @param num_genes Number of genes to simulate
+#' @param num_replicates Number of replicates to simulate for each of the two simulated biological conditions.
+#' @param depth Total number of reads to simulate. 
+#' @param num_sig Number of differentially expressed genes to simulate.
+#' @param L2FC_mean Average L2FC(RNA) for differentially expressed genes. By default, distribution of L2FC's is symmetric about 0, with just as much upregulation as downregulation.
+#' @param L2FC_sd Standard deviation of L2FC's for differentially expressed genes. Larger values means larger average effect sizes.
+#' @param dispersion Dispersion parameter used for negative binomial
+#' read count simulation (`size` parameter in `rnbinom()`).
+#' @param RNA_percentage_lmean The levels of an RNA will be drawn from
+#' a logit-Normal distribution with this logit mean. Bit tricky to intuit values of it, and the mean doesn't actually effect much as this will get turned into a fraction by dividing by the sum of all values drawn from this distribution.
+#' @param RNA_percentage_lsd The levels of RNA will be drawn from a logit-Normal distribution with this logit sd.
+#' @return A list with 3 elements: 1) `count_matrix`, the simulated count matrix with `num_genes` rows and `num_replicates`*2 columns; 2) `metadata_df`, a data frame with one column, "condition", denoting whether each sample (the row names of the data frame) is from the "Untreated" or "Treated" condition; 3) `ground_truth`, a tibble with columns "Gene" (the name of the simulated gene), "true_L2FC" (the true log2-fold change in molecular abundance between untreated and treated; i.e., true numerator of the test statistic), and "true_se" (the true replicate to total standard deviation of the difference in sample means; i.e., true denominator of the test statistic).
+simulate_rnaseq <- function(num_genes = 10000,
+                            num_replicates = 3,
+                            depth = num_genes * 1000,
+                            num_sig = round(num_genes * 0.1),
+                            L2FC_mean = 0,
+                            L2FC_sd = 1,
+                            dispersion = 75,
+                            RNA_percentage_lmean = -11.5,
+                            RNA_percentage_lsd = 1.25){
+
+  # log2-fold changes in RNA levels
+  L2FCs <- c(
+    rnorm(num_sig, mean = L2FC_mean, sd = L2FC_sd),
+    rep(0, times = num_genes - num_sig)
+  )
+
+  # What percentage of reads should come from each RNA (on average)
+  RNA_levels_ctl <- rnorm(num_genes,
+                      mean = RNA_percentage_lmean,
+                      sd = RNA_percentage_lsd)
+
+  RNA_percentages_ctl <- inv_logit(RNA_levels_ctl) / sum(inv_logit(RNA_levels_ctl))
+  RNA_percentages_exp <- (inv_logit(RNA_levels_ctl) * (2 ^ L2FCs)) / sum(inv_logit(RNA_levels_ctl ) * (2 ^ L2FCs))
+
+
+  # Average read counts in each condition
+  avg_readcounts_ctl <- RNA_percentages_ctl * depth
+  avg_readcounts_exp <- RNA_percentages_exp * depth
+
+  # Simulate read counts from negative binomials
+  ctl_readcounts <- rnbinom(
+    num_genes * num_replicates,
+    mu = rep(avg_readcounts_ctl, each = num_replicates),
+    size = dispersion
+  )
+
+  exp_readcounts <- rnbinom(
+    num_genes * num_replicates,
+    mu = rep(avg_readcounts_exp, each = num_replicates),
+    size = dispersion
+  )
+
+  # Construct count matrix
+  simulated_cntmat_ctl <- matrix(ctl_readcounts,
+                             nrow = num_genes,
+                             ncol = num_replicates,
+                             byrow = TRUE)
+
+  simulated_cntmat_exp <- matrix(
+    exp_readcounts,
+    nrow = num_genes,
+    ncol = num_replicates,
+    byrow = TRUE
+  )
+
+  simulated_cntmat <- cbind(simulated_cntmat_ctl, simulated_cntmat_exp)
+
+  rownames(simulated_cntmat) <- paste0("Gene", 1:nrow(simulated_cntmat))
+  colnames(simulated_cntmat) <- paste0("Sample", 1:ncol(simulated_cntmat))
+
+
+  # Save metadata about each sample
+  metadf <- data.frame(
+    condition = factor(rep(
+      c("Untreated", "Treated"),
+      each = num_replicates
+    ),
+    levels = c("Untreated", "Treated"))
+  )
+  rownames(metadf) <- colnames(simulated_cntmat)
+
+
+  # Calculate true difference of means standard error
+  sds_ctl <- avg_readcounts_ctl + (avg_readcounts_ctl^2)/dispersion
+  sds_exp <- avg_readcounts_exp + (avg_readcounts_exp^2)/dispersion
+  sds <- sqrt((sds_ctl^2)/num_replicates + (sds_exp^2)/num_replicates)
+
+  return(list(
+    count_matrix = simulated_cntmat,
+    metadata_df = metadf,
+    ground_truth = dplyr::tibble(
+      Gene = rownames(simulated_cntmat),
+      true_L2FC = L2FCs,
+      true_se = sds
+    )
+  ))
+
+}
+
+
+# Simulate a dataset to analyze
+set.seed(1234)
+simulated_data <- simulate_rnaseq()
+
+```
+
+## Exercise 1: "Just do a t-test"
+
+Analyze the simulated data using a t-test to identify differentially expressed genes. I would suggest doing this t-test on log2-transformed read counts (`log2()`). `log2(0)` is -Infinity though, so it's good practice to add a "pseudocount", that is to do the t-test on `log2(read counts + 1)` rather than `log2(read counts)`. Multiple-test adjust your p-values using the Benjamini-Hochberg method (`p.adjust(pvals, method = "BH")`). Assess the performance of this method at the FDR < 0.05 cutoff (padj < 0.05 is "significant") by calculating:
+
+1.  The power of your analysis: the fraction of differentially expressed genes you identify as truly differentially expressed.
+2.  The false discovery rate (FDR): the fraction of genes you **call** differentially expressed that are actually not.
+
+Check the documentation above the function to see how to determine which genes are truly differentially expressed and which are not.
+
+```{r}
+
+```
+
+FDR:
+Power:
+
+## Exercise 2: Run DESeq2
+
+Check out the documentation for running DESeq2 ([this link](https://www.bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html#quick-start)) and use it to perform a differential expression analysis on the simulated data. The quickstart is close to exactly what you will need to do. Compare the results of this analysis (power and FDR) to that of the t-test (at the 0.05 FDR level again):
+
+```{r}
+library(DEseq2)
+
+
+```
+
+FDR:
+Power:
+
+How do these compare to the t-test?
+
+## Exercise 3: "Just do a z-test"
+
+You should have noticed a large discrepancy in the statistical power of these two approaches. Can we catch up to DESeq2 by performing a less conservative test? A z-test is like a t-test but where we assume we know the standard deviation of the difference in the treatment means with 100% certainty. Obviously, this is not true, but how much harm could violating this assumption do? 
+
+To perform a z-test, you will calculate a two-tailed p-value by running `2*pnorm(-abs(effect_size/uncertainty))`. `effect_size` is the difference in the average log2(read counts + 1) between the untreated and treated samples, and `uncertainty` is:
+
+$$
+\text{uncertainty} = \sqrt{\frac{\sigma_{\text{treated}}^2}{\text{nreps}} + \frac{\sigma_{\text{untreated}}^2}{\text{nreps}} } 
+$$
+where $\sigma$ can be calculated in R using `sd(log(read_counts + 1))`. You can also get this from running `t.test()`, where the full denominator is the `stderr` element of the list output by `t.test()`.
+
+```{r}
+
+```
+
+FDR:
+Power:
+
+How do these compare to the t-test and DEseq2?
+
+## Exercise 4: "What's the big difference?"
+
+If you've done everything correctly up to this point, you should have discovered that the FDR of DESeq2 is similar to that of the more conservative test (t-test), but that its power is similar to that of the less conservative test (z-test). How did DESeq2 manage to have its cake and eat it too?
+
+At the end of the day, I can tell you that DESeq2 essentially performs a z-test. It calls it an "asymptotic Wald test", but that's just strategic jargon for "z-test". So it takes some effect size, divides it by some uncertainty, and plugs it into `2*pnorm(-abs(effect_size / uncertainty))`. Thus, either the effect size, the uncertainty, or both are systematically different from that of our naive approach.
+
+In the output of DESeq2's `results()` function, you will find columns named "log2FoldChange" and "lfcSE". These are the effect sizes and uncertainties, respectively. Compare these to the numerator and denominator of your z-test:
+
+```{r}
+
+```
+
+Which are different? In what way?

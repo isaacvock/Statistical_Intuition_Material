@@ -1,0 +1,96 @@
+---
+title: "Explore GSEA"
+format: html
+editor: visual
+---
+
+
+## Intro
+
+One of the biggest challenges when analyzing real RNA-seq datasets is that there
+are multiple different decisions that go into performing analyses to generate
+hypotheses. Sometimes, careful thought will lead you to the conclusion that some
+of these decisions are objectively better than others. Often though, it is 
+fundamentally unclear which, if any, of these paths is the "best". Thus, the
+best course of action in this case is to just try lots of different analyses 
+and see if any seems to more effectively identify interesting biological signal
+than others. Alternatively, it can be nice to see if multiple different paths
+lead to the same conclusion. 
+
+This exercise will give you the opportunity to tussle with this challenge by
+testing out different routes to perform a GSEA with the airway data. One of the
+practical challenges this poses is organization of code. You will want to generate
+output from multiple different analysis paths and compare these outputs. You
+could do this by copying and pasting code for each slightly different analysis,
+but your life will be much better if you organize your code as a collection of
+functions that get called with slightly different parameters/input for each
+analysis path. Do your best in this exercise to strive for this level of
+organization.
+
+You will need to get sets of genes to pass to fgsea. The easiest way to get
+these from resources like GO and KEGG is to use the msigdbr package (and you will
+also need to msigdbdf package installed):
+
+```{r}
+### Installing packages
+install.packages("msigdbr")
+install.packages("msigdbdf", repos = c("https://igordot.r-universe.dev", "https://cloud.r-project.org"))
+
+
+### See all the available gene sets to choose from
+msigdbr::msigdbr_collections()
+# gs_collection: what you can input to `collection` parameter of `msigdbr()`
+# gs_subcollection: What you can input to `gs_subcollection parameter of `msigdbr()`
+# gs_collection_name: What the collection is
+# num_genesets: how many gene sets are in the collection
+
+### Getting GO gene sets
+go_msig <- msigdbr(species = "Homo sapiens", collection = "C5") %>%
+  # Optionally filter further, e.g. subset to Biological Process:
+  # filter(grepl("GO:BP", gs_subcat)) 
+  dplyr::select(gs_name, gene_symbol)
+
+go_sets <- split(x = go_msig$gene_symbol, f = go_msig$gs_name)
+
+
+
+### Getting KEGG and related gene sets
+kegg_etal_msig <- msigdbr(species = "Homo sapiens", collection = "C2") %>%
+  dplyr::select(gs_name, gene_symbol)
+
+kegg_etal_sets <- split(x = kegg_etal_msig$gene_symbol, f = kegg_etal_msig$gs_name)
+
+
+```
+
+## Explore GSEA
+
+Run GSEA on the airway dataset differential expression analysis results from Monday using multiple different gene set sources, scoring functions, and 
+linear models.
+
+Scoring functions:
+
+1. Raw L2FC's
+2. |log10(padj)|*sign(L2FC)
+3. Shrunk L2FC's
+4. |log10(padj)|*(L2FC)
+
+Gene set sources
+
+1. KEGG + PID + Reactome + WikiPathways (`collection = "C2"`)
+2. KEGG (medical research relevant subset) (`subcollection = "CP:KEGG_MEDICUS"`)
+3. GO: Biological processes (`collection = "C5", subcollection = "GO:BP"`)
+3. GO: Molecular functions (`collection = "C5", subcollection = "GO:MF"`)
+
+Linear models
+
+1. ~ dex
+2. ~ dex + cell
+
+
+Write some code to identify any major differences between the hits that
+come out of these analyses. Try to avoid just copying and pasting code 16 times, using loops and functions as often as you can to avoid duplication.
+
+```{r}
+
+```

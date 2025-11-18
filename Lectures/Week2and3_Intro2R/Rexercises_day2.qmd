@@ -1,0 +1,194 @@
+---
+title: "Data visualization exercises"
+format: 
+  html:
+    toc: true
+editor: visual
+---
+
+During class, you will have an opportunity to complete the following exercises. The output of all of these exercises are plots visualizing different aspects of a real RNA-seq dataset. Your submission should be an R script with one section per solution to the following exercises. You will turn in all of your solutions to all of the exercises over the next five class sessions on Wednesday 2/5.
+
+All of the R knowledge necessary to complete the required exercises are presented in the tutorial at [this link](https://isaacvock.github.io/posts/Rintro_day2/). The challenge questions will often require you to learn some things not presented there. Being able to Google and ChatGPT your way to solutions is an important part of getting better at coding.
+
+## Exercise 1: Replicate scatter plot
+
+![Scatter plot](../Figures/Scatterplot_basic_output.png)
+
+Data: airways_cnts.csv (on Canvas)
+
+Necessary preprocessing:
+
+-   Remove genes with 0 read counts in both samples
+
+Plot details:
+
+-   x-axis: `log()` of read counts from sample SRR1039508 + 1
+-   y-axis: `log()` of read counts from sample SRR1039509 + 1
+-   alpha = 0.1 on points
+
+Tasks:
+
+1.  Recreate this plot.
+
+### Challenge plot
+
+![Hardcore scatter plot](../../Rintro/Figures/Scatterplot_challenge_output.png)
+
+Data: same as in basic
+
+Necessary preprocessing:
+
+-   Remove genes with 0 read counts in both samples.
+-   Add a density column to the data frame that is a positive number representing local point density (see [this post](https://slowkow.com/notes/ggplot2-color-by-density/) for help).
+
+Plot details:
+
+-   x- and y-axes are same as in basic plot.
+-   A y=x 'darkred' (name of the color in ggplot) dotted line is added.
+-   Viridis color scale is used for density coloring.
+
+Tasks:
+
+1.  Recreate the challenge plot
+2.  Try to write a function that takes as input the airway_cnts data frame, and produces as output this plot, but with whatever samples on the x- and y-axes that the user specifies. So at the very least, the function should look something like `compare_replicates(df, xvar, yvar)`, where `df` is the input data frame, `xvar` is the name of the column to be used for the x-axis, and `yvar` is the name of the column to be used for the y-axis.
+
+## Exercise 2: DUSP1 jitter plot
+
+![Jitter plot](../../Rintro/Figures/Jitterplot_basic_output.png)
+
+Data: airway_cnts.csv + airway_samples.csv
+
+Necessary preprocessing:
+
+-   Pivot the airway_cnts data frame longer to make it tidy
+-   Join the airway_cnts.csv and airway_samples.csv tables so that the combined table has both read count and dexamethasone treatment information
+-   Filter for data from `gene_id == "ENSG00000120129"`.
+
+Plot details:
+
+-   x-axis is `dex` column of airway_samples, representing whether or not the data comes from Dexamethasone treated (`trt`) or untreated (`untrt`) cells.
+-   y-axis is the raw read counts.
+-   Each point represents DUSP1 data from one sample.
+-   I ran `set.seed(123)` prior to the code making the plot so as to make the exact jitter reproducible.
+-   Jitter width = 0.2
+-   Point size = 2
+
+Tasks:
+
+1.  Recreate this plot.
+
+### Challenge
+
+![Jitter plot](../../Rintro/Figures/Jitterplot_challenge_output.png)
+
+Data: same
+
+Necessary preprocessing:
+
+-   Same as basic
+-   In addition, read counts are RPM normalized (divided by the total number of reads in that sample, in units of "millions of reads")
+
+Plot details:
+
+-   Same as basic
+-   In addition, y-axis is scaled to start at 0 and go to 400
+-   Instead of "untrt" and "trt", the x-axis labels read "untreated" and "treated"
+-   Reordered so that untreated is on the left and treated is on the right
+-   "Classic" theme is used
+
+Tasks:
+
+1.  Recreate this plot
+2.  Try to write a function that takes as input the airway_cnts and airway_samples data frames and produces as output this plot, but for whatever gene the user specifies. So at the very least, the function should look something like `dex_comparison(df, sample_metadata, gene)`, where `df` and `sample_metadata` are the input data frames, and `gene` is the gene to plot data for.
+3.  Generalize the function in 2 to allow users to split up points by whatever sample metadata column they choose (i.e., have the x-axis variable be user input).
+
+## Exercise 3: Read count histogram
+
+![Histogram](../../Rintro/Figures/Histogram_basic_output.png)
+
+Data: airway_cnts.csv
+
+Necessary preprocessing:
+
+-   Pivot the airway_cnts data frame longer to make it tidy
+
+Plot details:
+
+-   x-axis is the raw read counts.
+-   y-axis is the number of gens in each bin, on a log10 scale
+
+Tasks:
+
+1.  Recreate this plot
+
+### Challenge
+
+![Histogram](../../Rintro/Figures/Histogram_challenge_output.png)
+
+Data: airway_cnts.csv
+
+Necessary preprocessing:
+
+-   Same as basic, except x-axis is now read counts + 1 on log10 scale
+
+Plot details:
+
+-   x-axis is log10() of the raw read counts + 1.
+-   y-axis is the fraction of genes in each bin. This is the tricky part, I would suggest looking into the after_stat function and Googling around.
+-   Outline color for bars is black.
+-   Classic theme is used.
+
+Tasks:
+
+1.  Recreate this plot
+
+## Exercise 4: Gene heatmap
+
+![Heatmap](../../Rintro/Figures/Heatmap_basic_output.png)
+
+Data: airway_cnts.csv
+
+Necessary preprocessing:
+
+-   Pivot the airway_cnts data frame longer to make it tidy.
+-   Filter out genes that don't have at least one sample with more than 5 reads from that gene (Hint: use `any()`).
+
+Plot details:
+
+-   x-axis is sample name.
+-   y-axis is gene ID.
+-   Plotted values are log10 of the raw read counts + 1.
+-   X-axis labels are rotated 90 degrees.
+-   y-axis ticks and text has been removed (y-axis title remains though).
+
+Tasks:
+
+1.  Recreate this plot.
+
+### Challenge
+
+![Heatmap challenge](../../Rintro/Figures/Heatmap_challenge.png)
+
+This is not a ggplot plot!! Instead, I am using the [`pheatmap` package](https://cran.r-project.org/web/packages/pheatmap/index.html).
+
+Data: same
+
+Necessary preprocessing:
+
+-   You need to provide to pheatmap() a matrix where the columns are samples, the rows are genes, the entries are log10 read counts, and genes with less than a total of 10 reads summed across all samples are filtered out (slightly different filtering than in basic exercise).
+
+Plot details:
+
+-   Everything is pheatmap() defaults
+
+Tasks:
+
+1.  Recreate this plot.
+
+## Bonus Challenge 1: Refine a plot
+
+Choose one of the plots you made above and play around with the themes and other settings to tweak it to your liking.
+
+## Bonus Challenge 2: Make a new plot
+
+Take the airway counts data we have used throughout these exercises and visualize some aspect of the data in a unique way not covered by one of the exercises. You may want to draw inspiration from [ggplot2's set of "geoms"](https://ggplot2.tidyverse.org/reference/), or kinds of plots you can make. This exercise only covered a small subset of possible ones

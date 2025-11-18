@@ -1,0 +1,97 @@
+---
+title: "Biased Bayesians"
+format: html
+editor: visual
+---
+
+## Exercise 1: Prior, likelihood, and posterior
+
+Below is a script to plot a prior distribution, a related likelihood
+distribution, and the resulting posterior distribution. Use it to answer the following questions:
+
+1. What effect does increasing the amount of data (`N`) have on the likelihood, prior, and posterior?
+2. What effect does increasing the prior strength (`ps`) have on the likelihood, prior, and posterior?
+3. Did you make any other interesting observations while you explored this simulation?
+
+
+```{r}
+library(dplyr)
+library(ggplot2)
+
+
+### Parameters you can change
+
+# Number of data points
+N <- 10
+
+# Prior strength (larger = stronger)
+ps <- 0.1
+
+# True mean
+mu <- 100
+
+# True size
+size <- 125
+
+### Simulation
+
+# Set of lambdas to calculate prior, likelihood, and posterior on
+sizes <- seq(from = 1, to = 200, length.out = 1000)
+
+
+# Data to calculate likelihood for
+data <- rnbinom(n = N, mu = mu, size = size)
+
+# Calculate likelihood
+L <- sapply(sizes, function(x) prod(dnbinom(data, mu = mu, size = x)))
+
+# Prior distribution
+priors <- dgamma(sizes, shape = 100*ps, rate = ps)
+
+# Posterior distribution
+posteriors <- priors * L / (sum(mean(diff(sizes)) * priors * L))
+
+# Normalize for comparisons
+L_norm <- L / (sum(mean(diff(sizes)) * L))
+priors_norm <- priors / (sum(mean(diff(sizes)) * priors))
+
+
+### Visualization
+
+tibble(
+  size = rep(sizes, times = 3),
+  probability = c(L_norm, priors_norm, posteriors),
+  type = factor(rep(c("likelihood",
+               "prior",
+               "posterior"),
+               each = length(sizes)),
+               levels = c("likelihood",
+                          "prior",
+                          "posterior"))
+) %>%
+  ggplot(
+    aes(x = size, y = probability,
+        color = type,
+        linetype = type)
+  ) +
+  geom_line() +
+  theme_classic() +
+  scale_color_manual(values = c("blue", "red", "purple")) +
+  scale_linetype_manual(values = c("solid", "solid", "solid"))
+
+
+
+```
+
+Answers:
+
+## Exercise 2: Negative binomial size prior
+
+Fit a negative binomial distribution to data, this time adding a prior on the `size` parameter.
+
+
+```{r}
+
+
+```
+

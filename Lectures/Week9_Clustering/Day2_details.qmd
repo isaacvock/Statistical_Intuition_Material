@@ -1,0 +1,380 @@
+---
+title: "Clustering Details"
+format: html
+editor: visual
+---
+
+## Intro
+
+Two lingering practical questions were unanswered Monday (one which may be of
+readily apparent significance and the other which may require some additional
+motivation):
+
+1. How do you choose k when applying k-means clustering to real data?
+2. How should you cluster super high-dimensional data (e.g., > 1,000 dimensions,
+say like the samples of an RNA-seq dataset which may be around 20,000 dimensional)?
+
+The following exercises will address these two questions. Below are some functions we will use throughout:
+
+```{r}
+library(dplyr)
+library(ggplot2)
+library(DESeq2)
+
+### Homespun Silhouette score calculation
+#' @param cluster_assignments Numeric ID assigning each data point
+#' to a cluster
+#' @param dist_mat A distance matrix for all of the data that you clsutered. Output of `as.matrix(stats::dist(data))`, replacing `data` with your data matrix or vector.
+silhouette_diy <- function(cluster_assignments, dist_mat){
+
+
+  # Number of points
+  N <- length(cluster_assignments)
+
+  # Ensure distance matrix is valid
+  if (!is.matrix(dist_mat) || nrow(dist_mat) != N || ncol(dist_mat) != N) {
+    stop("dist_mat must be an N x N matrix matching the length of cluster_assignments.")
+  }
+
+  # Identify unique clusters
+  unique_clusters <- unique(cluster_assignments)
+
+  # Precompute indices for each cluster to speed up lookups
+  cluster_members <- lapply(unique_clusters, function(cl) {
+    which(cluster_assignments == cl)
+  })
+  names(cluster_members) <- unique_clusters
+
+  # Function to get average distance from point i to all points in cluster 'cl'
+  avg_dist_to_cluster <- function(i, cl) {
+    inds <- cluster_members[[as.character(cl)]]
+    # If the cluster has only one point i.e., i itself => a_i undefined
+    if (length(inds) < 2) {
+      return(NA_real_)
+    }
+    # Exclude i itself when calculating average distance within cluster
+    dists <- dist_mat[i, inds[inds != i]]
+    return(mean(dists))
+  }
+
+  sil_scores <- numeric(N)  # to store silhouette scores
+
+  for (i in seq_len(N)) {
+    # Current cluster of point i
+    cl_i <- cluster_assignments[i]
+
+    # Compute a_i = avg distance to points in same cluster
+    a_i <- avg_dist_to_cluster(i, cl_i)
+
+    # Compute b_i = smallest avg distance to any other cluster
+    other_clusters <- unique_clusters[unique_clusters != cl_i]
+    if (length(other_clusters) == 0 || is.na(a_i)) {
+      # If there's no other cluster or a_i is NA (single-member cluster),
+      # silhouette is not defined (set to NA)
+      sil_scores[i] <- NA_real_
+      next
+    }
+
+    # Compute the average distance to each other cluster
+    avg_dists_other <- sapply(other_clusters, function(cl) avg_dist_to_cluster(i, cl))
+    b_i <- min(avg_dists_other, na.rm = TRUE)
+
+    # Compute silhouette
+    sil_scores[i] <- (b_i - a_i) / max(a_i, b_i)
+  }
+
+  return(sil_scores)
+
+
+}
+
+
+
+### Simulated RNA-seq data with clusters
+# Parameters and output named as if this is a time course
+# simulation, but this could also be considered any multi-group
+# simulation.
+simulate_rnaseq_clusters <- function(
+    n_genes = 3000,
+    ns_genes = 1000,
+    n_timepoints = 5,
+    n_replicates = 3,
+    k = 4,
+    total_count = (n_genes + ns_genes)*1000,
+    mean_up = 1.5,
+    sd_up   = 0.2,
+    mean_down = -1.5,
+    sd_down   = 0.2,
+    no_change_range = c(-0.2, 0.2),
+    logit_normal_mean = -11.5,
+    logit_normal_sd   = 1.25,
+    disp = 0.1,
+    random_seed = NULL
+) {
+
+  if(!is.null(random_seed)){
+    set.seed(random_seed)
+  }
+
+  # -- 1) Validate inputs --
+  max_clusters <- 3^(n_timepoints - 1)
+  if(k > max_clusters) {
+    stop(paste("k cannot exceed 3^(n_timepoints - 1) =", max_clusters))
+  }
+
+  # -- 2) Enumerate all possible up/down/no-change patterns for T-1 intervals --
+  #    Each time point (2..T) can be: -1 => down, 0 => no-change, +1 => up
+  all_patterns <- expand.grid(rep(list(c(-1, 0, 1)), n_timepoints - 1))
+  # all_patterns is a data.frame with each row = pattern for T-1 steps.
+  # Number of rows = 3^(T-1)
+
+  # -- 3) Select exactly k patterns out of the possible ones --
+  #    We'll choose them randomly (you could also choose systematically).
+  chosen_idx <- sample(seq_len(nrow(all_patterns)), size = k, replace = FALSE)
+  chosen_patterns <- all_patterns[chosen_idx, , drop = FALSE]
+  # chosen_patterns is now k x (T-1)
+
+  rownames(chosen_patterns) <- paste0("Cluster", 1:nrow(chosen_patterns))
+
+  # -- 4) Assign each gene to one of the k patterns (clusters) --
+  #    We'll distribute genes as evenly as possible among the k clusters
+  cluster_assignments <- sample(rep(seq_len(k), length.out = n_genes))
+
+
+  # -- 5) For each cluster, generate a "true" log2 fold-change profile
+  #    For time point 1, the L2FC = 0 by definition (baseline).
+  #    For time points 2..T, we sample from:
+  #       - no-change: Uniform in no_change_range
+  #       - up:   Normal(mean_up,   sd_up)
+  #       - down: Normal(mean_down, sd_down)
+
+  # We'll store an n_genes x n_timepoints matrix of L2FC.
+  L2FC_matrix <- matrix(0, nrow = n_genes + ns_genes, ncol = n_timepoints)
+
+  for(cl in seq_len(k)) {
+    # Indices of genes in this cluster
+    genes_in_cluster <- which(cluster_assignments == cl)
+
+    # Pattern for cluster cl
+    # pattern_values are in {-1, 0, +1} for T-1 timepoints
+    pattern_values <- as.numeric(chosen_patterns[cl, ])
+
+    # For each timepoint after the first, sample the actual L2FC
+    # depending on whether pattern_values[t] = -1, 0, or +1.
+    for(t in 2:n_timepoints) {
+      # index in pattern_values is t-1
+      pat_val <- pattern_values[t-1]
+      if(pat_val == 0) {
+        # No-change
+        L2FC_matrix[genes_in_cluster, t] <-
+          runif(length(genes_in_cluster),
+                min = no_change_range[1],
+                max = no_change_range[2])
+      } else if(pat_val == 1) {
+        # Up
+        L2FC_matrix[genes_in_cluster, t] <-
+          rnorm(length(genes_in_cluster), mean = mean_up, sd = sd_up)
+      } else if(pat_val == -1) {
+        # Down
+        L2FC_matrix[genes_in_cluster, t] <-
+          rnorm(length(genes_in_cluster), mean = mean_down, sd = sd_down)
+      }
+    }
+  }
+
+  # -- 6) Draw baseline expression fractions for each gene from a logit-Normal --
+  #    1) Draw Z ~ Normal(logit_normal_mean, logit_normal_sd)
+  #    2) Transform via inverse-logit => p = exp(Z)/(1+exp(Z))
+  #    3) Normalize across all genes so sum(p) = 1
+
+
+  zvals <- c(rnorm(n_genes, mean = logit_normal_mean, sd = logit_normal_sd),
+             rnorm(ns_genes, mean = logit_normal_mean - 1, sd = logit_normal_sd))
+  inv_logit <- function(z) { exp(z) / (1 + exp(z)) }
+  baseline_fracs_unnorm <- inv_logit(zvals)
+  baseline_fracs <- baseline_fracs_unnorm / sum(baseline_fracs_unnorm)
+
+
+
+  # -- 7) For each time point, convert L2FC -> fold change, scale baseline fractions,
+  #    then re-normalize so the total across genes sums to 1, ensuring the total read count
+  #    is ~ total_count in expectation.
+
+  # We'll create a matrix of mean fractions at each time point:
+  # mean_fracs[g, t] = fraction for gene g, time t
+  # step a) multiply baseline_fracs by 2^( L2FC_matrix[g, t] )
+  fc_matrix <- 2^L2FC_matrix
+  frac_matrix <- matrix(NA, nrow = n_genes + ns_genes, ncol = n_timepoints)
+
+  for(t in seq_len(n_timepoints)) {
+    scaled <- baseline_fracs * fc_matrix[, t]
+    frac_matrix[, t] <- scaled / sum(scaled)
+  }
+
+  # -- 8) Now simulate read counts from negative binomial,
+  #    for each time point t, replicate r, gene g.
+  #    NB parameterization: rnbinom(n, size, mu)
+  #      with size = 1/disp => variance = mu + disp * mu^2
+  size_param <- 1 / disp
+
+  # Create a matrix of final counts:
+  # rows = genes, columns = T * R
+  counts_mat <- matrix(0, nrow = n_genes + ns_genes, ncol = n_timepoints * n_replicates)
+
+  colnames_list <- c()
+  timepoint_list <- c()
+  for(t in seq_len(n_timepoints)) {
+    for(r in seq_len(n_replicates)) {
+      # Column index
+      col_idx <- (t - 1) * n_replicates + r
+      # mean counts for each gene
+      mu_g <- frac_matrix[, t] * total_count
+
+      # sample from NB
+      counts_mat[, col_idx] <- rnbinom(n_genes + ns_genes, size = size_param, mu = mu_g)
+
+      colnames_list[col_idx] <- paste0("T", t, "_Rep", r)
+      timepoint_list[col_idx] <- paste0("T", t)
+    }
+  }
+
+  # Final formatting
+  rownames(counts_mat) <- c(paste0("Gene", seq_len(n_genes)),
+                            paste0("SpikeGene", seq_len(ns_genes)))
+  colnames(counts_mat) <- colnames_list
+
+
+
+  metadf <- data.frame(
+    timepoint = factor(timepoint_list)
+  )
+  rownames(metadf) <- colnames_list
+
+
+
+  # Return the matrix of counts and some metadata if desired
+  return(list(
+    counts         = counts_mat,
+    clusters = cluster_assignments,
+    L2FCs           = L2FC_matrix,
+    patterns = chosen_patterns,
+    metadata_df = metadf
+  ))
+}
+
+
+### Simple simulation of clustered data in 1D
+simple_1Dsim <- function(n = 100, k = 3,
+                       sds = 1,
+                       min_mean = -3,
+                       max_mean = 3){
+
+  means <- seq(from = min_mean, to = max_mean, length.out = k)
+
+  cluster <- rep(c(1:k), length.out = n)
+
+  data <- rnorm(n, mean = means[cluster],
+                sd = sds)
+
+  return(
+    tibble(
+      true_cluster = factor(cluster),
+      x = data
+    )
+  )
+
+}
+
+
+```
+
+## Exercise 1: Choosing k
+
+Use the elbow and silhouette methods to determine an optimal k for clustering simulated RNA-seq data (where the true number of simulated clusters is 4). 
+
+1. Elbow method: Make a plot of k vs. the total within cluster variance. The optimal k is one with a much lower within cluster variance than k - 1, and only a slightly higher within cluster variance than k + 1 (i.e., it will look like the elbow of a bent arm).
+2. Silhouette method: You can either use the silhouette score calculation function I defined above (`silhouette_diy()`) or your can install the [cluster](https://cran.r-project.org/web/packages/cluster/index.html) package. This package provides a function called `silhouette()` which like `silhouette_diy()` takes as input a set of cluster IDs for data and a distance matrix for the data you clustered (`stats::dist(data)` can get you this, if you replace `data` with your matrix that you supplied to `kmeans()`).
+
+If you call the output of the `silhouette()` function `ss`, then `mean(ss[,3])` will get you the silhouette score for a given k. If you use my `silhouette_diy()` function, then you can just calculate the mean of its output to get the silhouette score (it is a 1D vector). Make a plot of k vs. this score. Max score is best.
+
+
+```{r}
+### Generate data and filter out simulated spike-ins
+set.seed(123)
+simdata <- simulate_rnaseq_clusters()
+countMatrix <- log10(simdata$counts + 1)
+countMatrix <- countMatrix[!grepl("Spike", rownames(countMatrix)),]
+
+
+### Determine optimal k for clustering rows of countMatrix
+
+
+```
+
+
+## Exercise 2: Try exercise 1 again
+
+You should have found that neither strategy came close to unambiguously nailing the right k. This is in large part because the clusters aren't distinguished by trends in the raw read counts, but in how the read counts differ across different sets of samples. Thus, we need to assess the optimal k with data transformed in a way to better reflect this fact.
+
+Take the simulated RNA-seq data and calculate fold changes in RNA levels in each condition vs. the condition labeled timepoint T1. Then make a matrix of log2-fold changes and assess the optimal k for clustering data in this matrix:
+
+```{r}
+set.seed(123)
+simdata <- simulate_rnaseq_clusters()
+
+### Run spike-in normalized DESeq2
+
+dds <- DESeqDataSetFromMatrix(
+  countData = simdata$counts[grepl("^Spike", rownames(simdata$counts)),],
+  colData = simdata$metadata_df,
+  design = ~timepoint-1
+)
+
+dds <- DESeq(dds)
+
+spikein_scales <- sizeFactors(dds)
+
+
+dds <- DESeqDataSetFromMatrix(
+  countData = simdata$counts[!grepl("^Spike", rownames(simdata$counts)),],
+  colData = simdata$metadata_df,
+  design = ~timepoint-1
+)
+
+
+sizeFactors(dds) <- spikein_scales
+
+dds <- DESeq(dds)
+
+
+### Get L2FC's relative to timepoint T1
+
+
+### Find the optimal k with both the elbow and silhouette methods
+
+
+```
+
+
+## Exercise 3: PCA plot
+
+Perform a principle component analysis (PCA) using the simulated RNA-seq data so that each sample (each column in the count matrix) corresponds to a single point in PCA space. Make a 2D plot of the first principle components to visualize the relationship among samples. Also note how much variance is explained by each principle component:
+
+```{r}
+library(ggplot2)
+library(dplyr)
+
+### Generate and process data
+set.seed(123)
+simdata <- simulate_rnaseq_clusters()
+countMatrix <- log10(simdata$counts + 1)
+countMatrix <- countMatrix[!grepl("Spike", rownames(countMatrix)),]
+
+### Run PCA
+
+
+### Make PCA plot
+
+
+```
+

@@ -1,0 +1,154 @@
+---
+title: "Abstraction and Automation"
+format: html
+editor: visual
+---
+
+## Intro
+
+When analyzing a dataset, you are faced with lots of decisions. There are often a ton of different ways you can go about performing a particular analysis, from the cutoffs you use, to the models you fit, to a litany of other quasi-arbitrary decisions, all of which could affect the conclusions you draw from your data. Thus, the challenge is to effectively explore the vast space of analyses you could do, all while coming to a consensus as to what your data is telling you.
+
+A naive approach to this so-called "Exploratory Data Analysis", or EDA for short, would have you copy and paste a bunch of R code, slighlty tweaking things from code block to code block as you work through all of the variations of a given analysis. This will very quickly lead to a cluttered mess of code that is hard to return to. This is most intensely felt at the most important stage of EDA: visualizing the results. If you are copying and pasting code to make the same kind of plot 20 different times, only to realize you want to change one small thing about how the data is plotted, have fun editing all 20 instances of your plot code. There has to be a better way.
+
+Of course, there is: abstraction and automation:
+
+1.  Abstraction means writing code in a way that generalizes to a bunch of slighlty different scenarios. This often means writing a function that takes in a number of optional arguments to tune its output (e.g., a plot). You can then reuse this function throughout your scripts to avoid copying and pasting. Making the same change to all plots is as simple as modifying the function's code in one place. Each individual plot can be tweaked and tuned to your liking by adjusting the function parameter values. Finally, R allows you to save your functions in one place and easily load them in any R session you are working in.
+2.  Automation means writing code that repeats tasks for you without you having to actually repeat the task yourself. For example, say you want to make a scatter plot comparing each sample to every other sample, one plot for all such comparisons, and save these plots in a folder you have created for this purpose, all while giving the plots easy to discern names. You could copy and paste your abstracted function code for each plot and copy and paste the code necessary to write each of these plots to your folder. A far better option is to use the power of loops to write a single chunk of code that does all of this for you by telling the computer to repeat a given task a bunch of times.
+
+Both of these strategies will be crucial to helping you effectively navigate your data. Both of these strategies require a bit of R trickery you may have not seen yet. The exercises below will introduce you to some of this magic.
+
+## Exercise 1: Abstrction with !!sym()
+
+Write a function that generalizes (a.k.a "abstracts") the code below that creates
+a pretty scatter plot comparing read counts between two different samples in a count matrix. This is a great quality control data visualization to make sure replicates agree well with one another and identify potential outliers.
+
+This function should take as input:
+
+1.  A count matrix or data frame equivalent
+2.  The name of the sample you want to plot on the x-axis
+3.  The name of the sample you want to plot on the y-axis
+4.  Other parameters to tune the visual aesthetics of the plot
+
+The tricks required to make this work include:
+
+1.  Using `!!dplyr::sym()` to take a string variable as input (e.g., the parameters of your function specifying and x- and y-axis samples) and provide as output data from the column whose name is the value of the string variable.
+2.  Including `...` as your final function parameter, and passing this to the ggplot2 `theme()` function.
+
+```{r}
+library(dplyr)
+library(ggplot2)
+library(airway)
+library(DESeq2)
+library(MASS)
+
+### Function to use (from https://slowkow.com/notes/ggplot2-color-by-density/)
+get_density <- function(x, y, ...) {
+  dens <- MASS::kde2d(x, y, ...)
+  ix <- findInterval(x, dens$x)
+  iy <- findInterval(y, dens$y)
+  ii <- cbind(ix, iy)
+  return(dens$z[ii])
+}
+
+
+### Load data
+data("airway")
+cnt_mat <- assay(airway)
+
+
+### Filter and normalize
+cnt_mat <- cnt_mat[rowSums(cnt_mat) > 5*ncol(cnt_mat),]
+
+dds <- DESeqDataSetFromMatrix(
+  countData = cnt_mat,
+  colData = colData(airway),
+  design = ~ dex - 1
+)
+
+dds <- DESeq(dds)
+
+cnt_mat_norm <- sweep(cnt_mat, 2, sizeFactors(dds), "/")
+
+
+### Make plot
+gscatter <- log10(cnt_mat_norm + 1) %>%
+  as_tibble() %>%
+  dplyr::mutate(
+    density = get_density(
+      x = SRR1039508,
+      y = SRR1039512,
+      n = 200
+    )
+  ) %>%
+  ggplot(
+    aes(
+      x = SRR1039508,
+      y = SRR1039512,
+      color = density
+    )
+  ) +
+  geom_point(
+    size = 0.5
+  ) +
+  scale_color_viridis_c() +
+  theme_classic() +
+  theme(
+    legend.position = "none"
+  ) +
+  geom_abline(
+    slope = 1,
+    intercept = 0,
+    color = "darkred",
+    linewidth = 0.5,
+    linetype = "dotted"
+  )
+
+gscatter
+```
+
+## Exercise 2: Automated file saving with loops and `ggsave()`
+
+Write some code to generate scatter plots for all comparisons of one sample to another (using your function from exercise 1), saving each of these plots to a PNG in a folder you specify.
+
+The tricks required to make this happen include:
+
+1.  Using an carefully designed for loop to iterate over every non-redundant comparison. Non-redundant means you shouldn't make both a plot with sample A on the x-axis and sample B on the y-axis as well as one with sample A on the y-axis and sample B on the x-axis.
+2.  Using ggplot2's `ggsave()` function to save each ggplot object created to a properly sized PNG file. A width of around 3.5 inches and height of 3 should be good, unless you remove the legend, in which case the height can be around 3.25 inches.
+3.  Using R's `paste()` function to give each output file an informative and easy to parse name.
+
+```{r}
+
+
+```
+
+## Exercise 3: Function consolidation and reloading with `source()`
+
+Your EDA should be organized into a collection of functions that get called many times throughout your script. It would be good practice to define these functions at the top of your script, so that you know to run the code to create them before you do anything else. The function you created in exercise 1 is pretty generic though, and something you could imagine using across analyses and scripts. Thus, a better alternative is to save functions you create in a separate R script (maybe called "EDA_helper_functions.R" or something like that), and include code at the top of all your scripts to create all the functions in this script.
+
+This can be accomplished with R's `source()` function. To test out using it, create an R script containing the function you created in exercise 1. Then start a brand new R session (so exit out of Rstudio, or remove the objects in your global environment by clicking the broom icon in the top right "Environment" panel), write a script that loads this function into memory using `source()` by providing `source()` the path to your script containing the function, and then uses it to make a scatter plot. You don't need to show me any code for this exercise, I just want you to know how to do this.
+
+FYI: it's good practice to not load libraries in the body of functions. That is,
+you shouldn't have part of your function code be a call to `library()`. In 
+general, we say it is bad practice for a function to modify the users
+state/environment. The order in which packages are loaded determines which
+package has precedence when R is looking for a function you have called. Packages
+loaded more recently will get higher precedence. For example, we have seen
+a function called `select()` in both the dplyr and AnnotationDbi packages. These
+functions share a name but are completely different. If you run `library(dplyr)`,
+you can use dplyr's `select()` function for only keeping certain columns in a
+data frame. If you later run `library(AnnotationDbi)` though, all of the code
+where you call `select()` will most likely break now, as it will attempt to
+use AnnotationDbi's very different `select()` function. Thus, the user needs
+to have complete control of the order packages are loaded, which is why you don't
+want this to occur inside of functions that they may be calling multiple different
+times throughout a script, potentially reordering package precedence each time.
+
+Because of this, it is best if at the top of your script containing functions,
+you load all the packages the functions in that script need to run. Thus,
+pakcage loading happens once at the top of your script and never again. This also
+encourages you to organize your function scripts. So you shouldn't have one
+mega script with all of the functions you have ever written, as that will require
+loading a ton of dependencies, many of which you may not use in the script you
+are loading these into. It is better to organize your functions into collections
+of functions that perform similar tasks (e.g., data visualization). This way,
+you have a better sense of what you are loading and why you are loading it.

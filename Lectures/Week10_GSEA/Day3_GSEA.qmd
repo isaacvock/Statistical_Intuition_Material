@@ -1,0 +1,79 @@
+---
+title: "GSEA"
+format: html
+editor: visual
+---
+
+## Intro
+
+On Wednesday, we talked about overrepresentation analyses (ORA), such as GO-term enrichment analyses. A major downside of these approaches is that they require defining sets of putatively interesting genes (e.g., upregulated genes) via arbitrary cutoffs for "significance". Research has shown that these kinds of analyses do not reproduce well across datasets, as statistical significance is both a biological (effect size) and technical (uncertainty) metric.
+
+It would be great if we had an enrichment analysis strategy that did not require us to make use of arbitrary cutoffs. Enter GSEA. The exercises below introduce you to some important concepts underlying this method, and will have you running GSEA using the highly optimized [fgsea](https://bioconductor.org/packages/release/bioc/html/fgsea.html) package.
+
+## Exercise 1: Monte Carlo
+
+In class, we discussed how GSEA scores pathway enrichment. Figuring out what distribution of values for this score we expect under the null is very difficult. In fact, it is provably impossible to write down a simple equation describing this distribution. How do we calculate a p-value then? Simulate!
+
+To get a basic sense of how this strategy, termed Monte Carlo simulation, works, let's apply it in a somewhat more simple setting: performing a t-test. This will also give us a simple ground truth to compare to.
+
+Below, I simulate data (called simX and simY) that you are to compare using a t-test. Normally, you would just do this with the t.test() function, which secretly calls the pt() function in R. Compare t.test()'s output to that of a Monte Carlo strategy. For the latter,
+follow these steps:
+
+1. Mix up your data and randomly resample from it to generate a new "simX" and "simY".
+2. Calculate a t-statistic from this random data.
+3. Repeat steps 1 and 2 10,000 times.
+4. Determine what fraction of simulations yielded a t-statistic as extreme or more
+extreme than the one you got from the initial simulated dataset. This is your p-value
+
+
+```{r}
+calc_tstat <- function(x, y){
+  
+  tstat_num <- mean(y) - mean(x)
+  tstat_den <- sqrt(var(x)/length(x) + var(y)/length(y))
+  
+  return(tstat_num / tstat_den)
+}
+
+### Simulate data to analyze
+set.seed(123)
+simX <- rnorm(100)
+simY <- rnorm(100, mean = 0.5)
+
+real_tstat <- calc_tstat(simX, simY)
+
+
+### Run t.test and get a p-value
+
+
+### Get a p-value via Monte Carlo simulation
+
+```
+
+
+## Exercise 2: fgsea
+
+Use fgsea to assess enrichment of each of the gene sets from the day 1 exercise
+among the differentially expressed genes in the day 1 differential expression output.
+Use fgsea's plotEnrichment() function to visualize the results for the most and least
+significant enrichments:
+
+```{r}
+library(readr)
+
+### Load data
+DE_res <- read_csv("https://raw.githubusercontent.com/isaacvock/Statistical_Intuition_Book/refs/heads/main/DEA_table.csv")
+gene_sets <- readRDS(url("https://raw.githubusercontent.com/isaacvock/Statistical_Intuition_Book/refs/heads/main/Query_Gene_Sets.rds"))
+
+### Run fgsea
+
+
+### Make plots for using `plotEnrichment()
+
+
+
+```
+
+
+
+

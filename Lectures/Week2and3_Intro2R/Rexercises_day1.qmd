@@ -1,0 +1,280 @@
+---
+title: "R exercises day 1"
+format: 
+  html:
+    toc: true
+editor: visual
+---
+
+During class today, you will have an opportunity to complete the following exercises. Today, the output of all of these exercises are R functions to complete a specific task. Your submission should be an R script with one section per solution to the following exercises. You will turn in all of your solutions to all of the exercises over the next five class sessions on Wednesday 2/5.
+
+All of the R knowledge necessary to complete the required exercises are presented in the tutorial at [this link](https://isaacvock.github.io/posts/Rintro_day1/). The challenge questions will often require you to learn some things not presented there. Being able to Google and ChatGPT your way to solutions is an important part of getting better at coding.
+
+## Exercise 1: A simple calculator
+
+Function name: `simple_calc()`
+
+Input: `a` (number), `b` (number), \<operation\> (string) - `operation` can be "add", "subtract", "multiply", or "divide"
+
+Output: `a` `<operation>` `b` (e.g., `a` + `b` if `operation` is "add")
+
+```{r}
+#| echo: false
+
+simple_calc <- function(a, b, operation = c("add", "multiply",
+                                            "divide", "subtract",
+                                            "exponentiate", "root")){
+
+
+  stopifnot(is.numeric(a))
+  stopifnot(is.numeric(b))
+
+  operation <- match.arg(operation)
+
+  if(operation == "add"){
+
+    result <- a + b
+
+  }else if(operation == "multiply"){
+
+    result <- a * b
+
+  }else if(operation == "subtract"){
+
+    result <- a - b
+
+  }else if(operation == "divide"){
+
+    result <- a / b
+
+  }else if(operation == "exponentiate"){
+
+    result <- a ^ b
+
+  }else if(operation == "root"){
+
+    result <- a ^ (1/b)
+
+  }
+
+  return(result)
+
+}
+
+```
+
+Examples of the expected output/functionality:
+
+```{r}
+simple_calc(2, 2, "add")
+simple_calc(4, 2, "multiply")
+simple_calc(4, 2, "divide")
+simple_calc(10, 100, "subtract")
+```
+
+### Bonus challenges
+
+1.  Add useful error messages if `a` or `b` are not numbers.
+2.  Add "exponentiate" and "root" operations.
+3.  Make sure users specify one of the expected operation strings, and throw a useful error if they specify a string not on the list.
+4.  Benchmark your code using the `bench` package's `mark()` function. This will be a basic introduction to microbenchmarking and will be used in the other bonus challenges. Your benchmarking should look like (in later exercises, we will focus on the median column of this table, which represents the median time to complete execution of the function. `bench` runs it multiple times to get this number):
+
+```{r}
+library(bench)
+
+bench::mark(simple_calc(2,2))
+```
+
+## Exercise 2: A vector calculator
+
+Function name: `vector_calc()`
+
+Input: `v` (numeric vector), `operation` (string, same as in \`simple_calc())
+
+Output: `v[1]` \<operation\> `v[2]` \<operation\> `v[3]` ...
+
+Requirements: your solution should use a for loop
+
+```{r}
+#| echo: false
+
+library(Rcpp)
+
+sourceCpp("C:/Users/isaac/Documents/Simon_Lab/Statistical_Intuition/Lectures/Rintro/Hardcore/exp.cpp")
+
+vector_calc <- function(v, operation = c("add", "multiply",
+                                         "divide", "subtract",
+                                         "exponentiate", "root")){
+
+  stopifnot(all(is.numeric(v)))
+
+  operation <- match.arg(operation)
+
+  if(operation == "add"){
+
+    result <- sum(v)
+
+  }else if(operation == "multiply"){
+
+    result <- prod(v)
+
+  }else if(operation == "subtract"){
+
+    result <- sum(c(v[1], -v[2:length(v)]))
+
+  }else if(operation == "divide"){
+
+    result <- prod(c(v[1]), 1/v[2:length(v)])
+
+  }else if(operation == "exponentiate"){
+
+    result <- nestedExponent(v)
+
+  }else if(operation == "root"){
+
+    v <- c(v[1], 1/v[2:length(v)])
+    result <- nestedExponent(v)
+
+
+  }
+
+  return(result)
+
+
+
+}
+
+
+```
+
+Example outputs:
+
+```{r}
+# I am generating a random 1000 element vector
+# running set.seed(123) before rnorm() makes sure that you
+# get the exact same random numbers as me
+set.seed(123)
+vtest <- rnorm(1000)
+
+vector_calc(vtest, "add")
+vector_calc(vtest, "divide")
+vector_calc(vtest, "multiply")
+vector_calc(vtest, "subtract")
+```
+
+### Bonus challenges
+
+1.  Implement "exponentiate" and "root" as in the challenge to `simple_calc()`.
+2.  Microbenchmark your for loop based strategy. How does it compare to my benchmarks?
+
+```{r}
+
+set.seed(123)
+vtest <- rnorm(1000)
+
+# Increased number of iterations to increase precision of median
+# runtime.
+bench::mark(vector_calc(vtest, "add"), iterations = 500)
+bench::mark(vector_calc(vtest, "subtract"), iterations = 500)
+bench::mark(vector_calc(vtest, "multiply"), iterations = 500)
+bench::mark(vector_calc(vtest, "divide"), iterations = 500)
+bench::mark(vector_calc(vtest, "exponentiate"), iterations = 500)
+bench::mark(vector_calc(vtest, "root"), iterations = 500)
+```
+
+3.  Try to use functions that already exist in R to replace your for loop. How do your benchmarks compare to my now? Were you able to catch me in all cases? Were you able to significantly beat my benchmarks in any case? (P.S. you'll get credit for the challenge even if you can't match all of them. You should be able to "easily" match my add, substract, divide, and multiply benchmarks. If you are having hard time catching the other two, I invite you to check out [chapter 25 of Advanced R](https://adv-r.hadley.nz/rcpp.html). This chapter will also explain why using existing R functions helps).
+
+## Exercise 3: A data summarizer
+
+Function name: `calc_df_stats()`
+
+Input: `df` (data frame)
+
+Output: Data frame with three columns and one row for each column in the input that contains numeric data:
+
+-   avg: Average value of a given numeric column
+-   sd: Standard deviation of a given numeric column
+-   column_name: Name of the relevant column
+
+Hints:
+
+-   `mean()` is a function provided by R that takes a vector as input and calculates the average.
+-   `sd()` is a function provided by R that takes a vector as input and calculates the standard deviation.
+-   `is.numeric()` is a function provided by R that takes a vector as input and tells you if all of the data in that vector is numeric.
+
+```{r}
+#| echo: false
+library(dplyr)
+calc_df_stats <- function(df){
+
+  # Identify which columns are numeric
+  numeric_cols <- sapply(df, is.numeric)
+
+  # Subset the data frame to only numeric columns
+  df_numeric <- df[, numeric_cols, drop = FALSE]
+
+  # Compute mean and SD for each numeric column, ignoring NA
+  result <- tibble(
+    avg     = sapply(df_numeric, mean, na.rm = TRUE),
+    sd      = sapply(df_numeric, sd, na.rm = TRUE),
+    colname = names(df_numeric)
+  )
+
+  return(result)
+
+}
+
+### Slow
+calc_df_stats2 <- function(df){
+
+  NC <- ncol(df)
+
+  avgs <- c()
+  sds <- c()
+  cols <- c()
+  count <- 1
+
+  for(i in 1:NC){
+
+    col_data <- na.omit(unlist(df[,i]))
+
+    if(all(is.numeric(col_data))){
+
+      avgs[count] <- mean(col_data)
+      sds[count] <- sd(col_data)
+      cols[count] <- colnames(df)[i]
+
+      count <- count + 1
+
+    }
+
+  }
+
+
+  return(
+    tibble(average = avgs,
+           sd = sds,
+           column = cols)
+  )
+
+
+
+}
+```
+
+Example output:
+
+```{r}
+library(readr)
+
+# Data provided on Canvas
+example_data <- read_csv("../../../Data/airway_count_matrix.csv")
+
+calc_df_stats(example_data)
+```
+
+### Bonus challenges
+
+1.  Write this function two different ways and compare the benchmarks. For reference, I was able to write an intuitive but flawed approach that ran in around 87ms, and an optimized approach that ran in 7.51ms, on the provided example data.
+
+2.  Generalize your function to produce some output for all types of columns. The output should now be a list, with one element per column. You can make this output be whatever you want, but if you want inspiration, check out what the `summary()` function outputs when you provide it a data frame.

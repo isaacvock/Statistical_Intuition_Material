@@ -1,0 +1,53 @@
+---
+title: "Introducing enrichment analyses"
+format: html
+editor: visual
+---
+
+## Intro
+
+This is our final unit introducing new analysis methods. We are ending the course
+with the most biology-specific method of any that we have discussed so far.
+The goal is to interpret the output of a differential expression analysis by 
+identifying biochemical pathways that may have been up or downregulated in the
+conditions you have analyzed.
+
+There is only one exercise today, and that is to spend some time grappling with
+the challenges of this problem yourself.
+
+## Exercise 1: Build-an-enrichment-analysis
+
+Below, I load two pieces of data:
+
+1. `DE_res`: A table summarizing a DESeq2 differential expression analysis of
+a real dataset. Don't worry about what the real dataset is, we'll talk about that
+on Wednesday. The columns are those present in the output of DESeq2's results()
+function, as well as a column called "gene_symbol" with the names of each gene. 
+2. `gene_sets`: A list of 6 gene sets. These are collections of genes whose
+products play a role in 6 different biochemical pathways. The names of genes
+you see in these sets should all appear in `DE_res`.
+
+Your goal is to identify gene sets that you believe to be overpresentated/enriched
+among up or downregulated genes. How you do this is up to you, but avoid using
+tools that you know of to solve this problem. Handcraft your own unique strategy:
+
+```{r}
+library(readr)
+
+### Load data
+DE_res <- read_csv("https://raw.githubusercontent.com/isaacvock/Statistical_Intuition_Book/refs/heads/main/DEA_table.csv")
+gene_sets <- readRDS(url("https://raw.githubusercontent.com/isaacvock/Statistical_Intuition_Book/refs/heads/main/Query_Gene_Sets.rds"))
+
+
+
+```
+
+Once you are done with that, if you are completing this during class time,
+fill out [this survey](https://docs.google.com/forms/d/e/1FAIpQLScfFrDxDJzOSVGPTJTziCq8hGHGFOjpnrxvGiAhwnDkyBsbdw/viewform?usp=header) by describing the strategy you employed, which gene sets you
+think are being regulated, and code to reproduce your analysis strategy.
+
+If you are completing this outside of class time, describe your strategy in words
+below, as well as the gene sets you think are being regulated:
+
+
+

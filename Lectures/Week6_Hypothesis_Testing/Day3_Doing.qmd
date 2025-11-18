@@ -1,0 +1,138 @@
+---
+title: "Learning by Doing"
+format: html
+editor: visual
+---
+
+## Exercise 1: T-tests
+
+Perform a t-test in R comparing data from identical Poisson(100) distributions.
+Choose a p-value cutoff and make sure that the false positive rate is around your
+chosen cutoff.
+
+```{r}
+```
+
+
+## Exercise 2: ANOVA
+
+Perform an ANOVA in R using `aov()` and 4 groups of identical Poisson(100) distributions:
+
+```{r}
+
+```
+
+
+## Exercise 3: Wilcoxon rank sum tests
+
+Perform a Wilcoxon rank sum test with the following datasets:
+
+1. Comparing 4 draws from a Normal(mean = 0, sd = 0.1) and a Normal(mean = 10, sd = 0.1)
+distribution.
+2. Comparing 4 draws from a Normal(mean = 0, sd = 0.1) and a Normal(mean = 1, sd = 0.1) distribution
+
+Compare your p-values to that from a t-test. 
+
+```{r}
+
+```
+
+
+## Exercise 4: Non-normality
+
+Assess the false positive rate of a t-test and Wilcoxon rank sum test performed 
+on data drawn from two identical Gamma(shape = 0.1, rate = 1) distributions. Keep the number of draws from this distribution small (< 10), so that the t-test's assumption of normality is strongly violated. How does the false positive rate at a given p-value compare for the two tests?
+
+
+Now do the same thing but log-transform the data before performing the tests. Now what is
+the false positive rate for a p-value cutoff of 0.05?
+
+
+```{r}
+
+```
+
+
+## Exercise 5: Correlated data
+
+The key assumption made by both a t-test and a Wilcoxon rank sum test is **independence**.
+That means that each data point is unaffected by all the other data points.
+
+The code below includes a function to generate data from a standard Normal distribution,
+but in a way makes each value correlated with the last. The strength of this correlation
+is set by the `rho` parameter, with larger values yielding more correlated data.
+
+Assess the false positive rate of both a t-test and a Wilcoxon rank sum test applied to this data to see the impact of the violation of the assumption of independence.
+
+
+```{r}
+### Create correlated data for each group
+# Can use this just like other RNGs,
+# for example, `data <- gen_correlated(10)`
+gen_correlated <- function(n, rho=0.3) {
+
+  # This is called an AR(1) process
+  x <- numeric(n)
+  x[1] <- rnorm(1)
+  for (i in 2:n) {
+    x[i] <- rho * x[i-1] + rnorm(1, sd=sqrt(1-rho^2))
+  }
+  
+  return(x)
+}
+
+
+
+
+```
+
+
+
+## Exercise 6: Multiple-test adjustment
+
+In R, we can adjust a vector of p-values for multiple testing using the 
+`p.adjust()` function. There are multiple p-value adjustment strategies
+implemented by `p.adjust()`, and you can choose which one you use by setting
+the `method` parameter.
+
+To explore several of these methods, simulate 10,000 pairwise comparison datasets,
+with 1,000 of them being comparisons of data drawn from two different normal distributions,
+and the other 9,000 being data drawn from the same normal distribution (i.e., 9000 nulls and 1000 non-nulls). Perform a t-test on all of these pairs of data and multiple-test adjust the resulting p-values with the following methods (what you provide as the `method` parameter of `p.adjust()`):
+
+1. "holm": this is the default method for `p.adjust()`
+2. "bonferroni"
+3. "BH"
+4. "BY"
+
+I have a function below that takes a vector of p-values (or adjusted p-values), and computes some metrics to assess how well a given p-value/adjusted p-value cutoff performs at identifying real non-nulls. It assumes that you are providing a vector such that all the non-nulls are at the beginning of the vector. You can specify which element is the start of null data (`null_start` parameter), as well as the p-value cutoff to use (`alpha` parameter). This function
+will return:
+
+1. The false discovery rate (FDR): fraction of things that you call non-nulls which are false positives, and thus actually nulls.
+2. The true positive rate (Power): fraction of non-nulls you successfully call non-nulls.
+3. Matthews Correlation Coefficient (MCC): a sophisticated metric that takes into account all ways in which you can screw up or succeed at classifying nulls and non-nulls (i.e., false positives, false negatives, true positives, and true negatives). The closer to 1 this is the better a strategy performed.
+
+```{r}
+evaluate_padj <- function(x, null_start = 1001, alpha = 0.05){
+
+  FDR <- sum(x[null_start:length(x)] < alpha) / sum(x < alpha)
+  Power <- sum(x[1:(null_start-1)] < alpha)/(null_start-1)
+  FDR <- ifelse(is.nan(FDR), 0, FDR)
+
+  TNR <- sum(x[null_start:length(x)] > alpha) / (length(x) - null_start + 1)
+  FNR <- sum(x[1:(null_start-1)] > alpha)/(null_start-1)
+  PPV <- 1 - FDR
+  NPV <- sum(x[null_start:length(x)] > alpha) / (sum(x[null_start:length(x)] > alpha) + sum(x[1:(null_start-1)] > alpha))
+
+
+  MCC <- sqrt(Power * TNR * PPV * NPV) - sqrt(FNR * alpha * (1-NPV) * FDR)
+
+  tibble(
+    FDR = FDR,
+    Power = Power,
+    MCC = MCC
+  )
+
+}
+
+```
+

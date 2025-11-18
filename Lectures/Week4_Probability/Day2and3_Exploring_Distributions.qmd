@@ -1,0 +1,272 @@
+---
+title: "Distribution Extravaganza"
+format: html
+editor: visual
+---
+
+## Overview
+
+The following exercises will introduce you to a collection of common probability distributions and some of their interesting properties/use-cases. This file includes exercises for both Wednesday and Friday's classes, and is the last of the two exercise sheets for this unit.
+
+
+**Start by running this code block to load the R packages you will need:**
+
+```{r}
+library(dplyr)
+library(ggplot2)
+```
+
+
+## Exercise 1: Exponential
+
+
+Some distributions have really neat properties. Let's explore the exponential distribution's so-called "Memoryless property". In this exercise, I have written
+some lightly commented code to make a plot to show off this property. Your challenge
+is to interpret the code and plot:
+
+
+```{r}
+
+
+### Step 0: Set some parameters
+cutoffs <- c(0.1, 0.25, 0.5, 0.75, 1)
+ts <- c(0.67, 1, 1.324)
+
+final_table <- tibble()
+for(c in cutoffs){
+  for(t in ts){
+    
+    ### Step 1: generate lots of random data
+    random_data <- rexp(10000)
+    
+    
+    ### Step 2: Filter some of the data
+    filtered_data <- random_data[random_data > c]
+    
+    
+    ### Step 3: Calculate a fraction
+    fxn_1 <- sum(filtered_data > c + t) / length(filtered_data)
+    
+    ### Step 4: Calculate another fraction
+    fxn_2 <- sum(random_data > t) / length(random_data)
+    
+    ### Step 5: Store the two results
+    final_table <- bind_rows(
+      final_table,
+      tibble(
+        gt_cplust_given_gt_c = fxn_1,
+        gt_t = fxn_2,
+        t = t,
+        c = c
+      )
+    )
+    
+  }
+}
+
+
+final_table %>%
+  mutate(t = factor(t)) %>%
+  ggplot(aes(x = gt_cplust_given_gt_c,
+             y = gt_t,
+             color = t)) + 
+  geom_point(size = 2) + 
+  theme_classic() + 
+  scale_color_viridis_d() + 
+  geom_abline(
+    slope = 1,
+    intercept = 0,
+    color = "darkred",
+    linewidth = 1,
+    linetype = "dotted"
+  ) +
+  xlab("P(x > c + t | x > c)") + 
+  ylab("P(x > t")
+
+
+```
+
+Describe what the code and plot above is showing, in your own words:
+
+## Exercise 2: Poisson
+
+Make a plot of the mean vs. the variance of a Poisson distribution for 10 different values of `lambda`.
+
+```{r}
+
+### 1st thing you need to complete: Set the lambda values you want to use
+lambdas <- c()
+
+means <- rep(0, times = length(lambdas))
+vars <- means
+
+for(l in seq_along(lambdas)){
+  
+  ### 2nd thing you need to complete: create a vector of random numbers generated
+  ### from a Poisson distribution
+  random_data <- # Code to generate the numbers goes here
+  
+  means[l] <- mean(random_data)
+  vars[l] <- var(random_data)
+  
+}
+
+### User input 3: Add the code necessary to finish making the plot
+tibble(average = means,
+       variance = vars) %>%
+  ggplot(
+    aes(x = average,
+        y = variance)
+  ) +
+  ### INSERT ADDITIONAL CODE HERE (think scatter plot + x-axis label should
+  ### be "Mean" and y-axis label should be "Variance")
+  geom_abline(
+    slope = 1,
+    intercept = 0,
+    color = 'darkred',
+    linetype = "dotted"
+  )
+
+```
+
+
+## Exercise 3: Beta
+
+Complete the simulation below so as to match the GC-content distribution shown in class (also on Canvas in the file "Transcript_GC_contents.csv"):
+
+```{r}
+#| eval: false
+
+
+### Simulation parameters
+
+# Number of transcripts to simulate
+NT <- 1000
+
+# Number of nucleotides in each simulated RNA fragment
+len <- 200
+
+# Number of fragments to simulate per transcript
+nfrags <- 100
+
+
+### Simulation
+
+
+# CODE YOU NEED TO COMPLETE
+GCconts <- rbeta(n = NT, shape1 = , shape2 = )
+
+nGC_per_fragment <- rbinom(n = NT*nfrags, 
+                           size = len, 
+                           prob = rep(GCconts,
+                                      each = nfrags))
+
+
+### Check your GC content distribution
+
+
+tibble(GC = GCconts) %>%
+  ggplot(aes(x = GC)) +
+  geom_histogram(
+    color = "black",
+    fill = "darkgray",
+    aes(y = after_stat(count / sum(count)))
+  ) +
+  theme_classic() + 
+  xlab("GC content") +
+  ylab("Fraction of transcripts")+
+  coord_cartesian(
+    xlim = c(0, 1)
+  )
+
+```
+
+
+
+## Exercise 4: Gamma
+
+`rgamma()` has two parameters:
+
+1. `shape`
+2. `scale`
+
+If you set `shape` to 1, then it is identical to `rexp()`. Make some histograms comparing what you get from different values of `shape`:
+
+```{r}
+#| layout-ncol: 3
+
+# Plot 1: shape = 1
+tibble(
+  x = rgamma(10000, shape = 1, rate = 1)
+) %>%
+  ggplot(aes(x = x)) +
+  ggtitle("shape = 1; rate = 1")
+
+# Plot 2: you choose shape
+tibble(
+  x = rgamma(10000, shape = , rate = 1)
+) %>%
+  ggplot(aes(x = x)) +
+
+# Plot 3: you choose shape
+tibble(
+  x = rgamma(10000, shape = , rate = 1)
+) %>%
+  ggplot(aes(x = x)) +
+
+
+# Plot 4: shape = 1 and different rate
+tibble(
+  x = rgamma(10000, shape = 1, rate = 3)
+) %>%
+  ggplot(aes(x = x)) +
+
+# Plot 5: you choose shape
+tibble(
+  x = rgamma(10000, shape = , rate = 3)
+) %>%
+  ggplot(aes(x = x)) +
+
+# Plot 6: you choose shape
+tibble(
+  x = rgamma(10000, shape = , rate = 3)
+) %>%
+  ggplot(aes(x = x)) +
+
+
+```
+
+
+## Exercise 5: Negative binomial
+
+
+Compare the output of `rpois` and `rnbinom` (`lambda` = `mu`) with different values of `size` for the latter.
+
+```{r}
+
+
+```
+
+What effect does increasing `size` of `rnbinom` have?
+
+
+
+## Exercise 6: Normal
+
+
+Choose your favorite distribution we've explored thus far. Follow these steps:
+
+1. Generate N draws from the related `r*()` function.
+2. Calculate the average of these N draws.
+3. Do this 10,000 times (in a for loop please), keeping track of the resulting averages in a vector.
+4. Make a histogram of the means
+5. Repeat 1-4 for three different values of N (10, 100, and 1000)
+
+
+```{r}
+
+
+```
+
+
+Do these histograms seem to converge to a familiar pattern?

@@ -1,0 +1,468 @@
+---
+title: "Analyzing Airway"
+format: html
+editor: visual
+---
+
+## Intro
+
+Time to put everything we've talked about together and analyze a real RNA-seq dataset from start to finish. We are going out like we began, with an analysis of the so-called ["airway dataset"](https://bioconductor.org/packages/release/data/experiment/html/airway.html), from [Himes et al. 2014](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0099625).
+
+Bioconductor hosts lots of datasets like this one on their repository. In most cases, you can load them as so-called SummarizedExperiment objects. To learn more about how these are structured and how to work with them, check out [this documentation](https://www.bioconductor.org/packages/release/bioc/vignettes/SummarizedExperiment/inst/doc/SummarizedExperiment.html).
+
+These are the packages you'll need to have installed to run all of the code discussed today:
+
+```{r}
+library(airway)
+library(dplyr)
+library(ggplot2)
+library(DESeq2)
+library(pheatmap)
+library(corrplot)
+library(ashr)
+#library(tidyverse) 
+```
+
+Some of these are CRAN packages that can be installed with `install.packages()`, and some are Bioconductor packages that can be installed with `BiocManager::install()`.
+
+## Load and and explore data
+
+Load the aiway data. Take a moment to look at the different objects to understand how this works
+
+```{r}
+
+data("airway")
+
+cnt_mat <- assay(airway)
+coldat <- colData(airway)
+rowdat <- rowData(airway)
+```
+
+```{r}
+head(cnt_mat, 10)
+```
+
+```{r}
+glimpse(as_tibble(coldat))
+```
+
+```{r}
+glimpse(as_tibble(rowdat))
+```
+
+## Exercise 1: Assess reproducibility
+
+First, let's make sure replicates agree with one another, and that there aren't massive batch effects to deal with. Check out the corrplot package for visualizing this kind of analysis. Make a heatmap with the pheatmap package, and see which samples cluster. Finally, make a PCA plot as an alternative visualization of which samples cluster:
+
+```{r}
+
+cnt_mat_filter <- cnt_mat[rowSums(cnt_mat > 10) > 0,]
+dim(cnt_mat_filter)
+M <- cor(log10(cnt_mat_filter + 1))
+M
+corrplot.mixed(M, 
+         upper = "color",
+         lower = "number",
+         diag = "u",
+         addrect = 3)
+
+```
+
+```{r}
+
+# Does it matter if we skimm the data more?
+cnt_mat_filter2 <- cnt_mat_filter[order(rowSums(cnt_mat_filter), decreasing = TRUE),]
+plot(1:dim(cnt_mat_filter2)[1], log(rowSums(cnt_mat_filter2)))
+
+```
+
+```{r}
+plot(1:1000, log(rowSums(cnt_mat_filter2))[1:1000])
+
+```
+
+```{r}
+plot(15000:17792, log(rowSums(cnt_mat_filter2))[15000:17792])
+```
+
+```{r}
+# Looks like around 100 are high
+cnt_mat_filter2 <- cnt_mat_filter2[100:17500,]
+plot(1:dim(cnt_mat_filter2)[1], log(rowSums(cnt_mat_filter2)))
+```
+
+```{r}
+
+rownames(cnt_mat_filter[1:20,])
+```
+
+```{r}
+
+M2 <- cor(log10(cnt_mat_filter2 + 1))
+
+corrplot.mixed(M2, 
+         upper = "color",
+         lower = "number",
+         diag = "u",
+         addrect = 3)
+
+#which are real replicates?
+```
+
+```{r}
+pheatmap(log10(cnt_mat_filter2 + 1),
+         show_rownames = F,
+         scale = 'row',
+         cluster_rows = T,
+         cluster_cols = T)
+
+```
+
+```{r}
+# What about PCA?
+
+airway_pca <- prcomp(t(log10(cnt_mat_filter + 1)), scale = TRUE)
+
+var_exp <- (airway_pca$sdev^2) / sum(airway_pca$sdev^2)
+
+airway_pca$x %>%
+  as_tibble(rownames = "sample") %>%
+  inner_join(coldat %>%
+               as_tibble(rownames = "sample"),
+             by = "sample") %>% 
+  ggplot(
+    aes(x = PC1,
+        y = PC2,
+        color = cell,
+        shape = dex)
+  ) +
+  geom_point(
+    size = 4
+  ) +
+  scale_color_viridis_d() +
+  xlab(paste0("PC1 (variance explained = ",
+              round(100*var_exp[1], digits = 2),
+              "%)") ) +
+  ylab(paste0("PC2 (variance explained = ",
+              round(100*var_exp[2], digits = 2),
+              "%)") ) +
+  theme_classic()
+
+
+
+
+```
+
+## Exercise 2: Assess mitochondrial fraction
+
+One other QC check we can run is to assess what fraction of our reads come from mitochondrial RNA, that is, RNA transcribed from the mitochondrial chromosome (seqname = "MT"). Use the rowData() of the airway SummarizedExperiment object to figure out whcih genes these are, and make a bar plot of the fraction of reads in each sample that are of mitochondrial origin. Make sure the y-axis is scaled to range from 0 and 1.
+
+```{r}
+MT_rows <- which(rowdat$seq_name == "MT")
+
+MT_counts <- colSums(cnt_mat[MT_rows, , drop = FALSE])
+total_counts <- colSums(cnt_mat)
+
+MT_fraction <- MT_counts / total_counts
+MT_fraction
+
+tibble(
+  MT_fxn = MT_fraction,
+  sample = names(MT_fraction)
+) %>%
+  ggplot(
+    aes(x = sample,
+        y = MT_fxn,
+        label = round(MT_fxn, 3))
+  ) +
+  geom_bar(
+    stat = "identity"
+  ) +
+  theme_classic() +
+  coord_cartesian(
+    ylim = c(0, 1)
+  ) +
+  geom_text(y = 0.15, angle = 90, color = 'blue') +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1)) +
+  ylab("Fraction of reads from MT")
+```
+
+## Exercise 3: Run DESeq2
+
+Hopefully you are confident in the data's quality. Time to run a differential expression analysis. There are two models worth fitting:
+
+1.  `~ dex`
+2.  `~ dex + cell`
+
+The former just averages data from replicates of the same dexamethasone treatment. The latter attempts to regress out patient-specific batch effects. Compare the output of both of these models by assessing the log2FoldChange's provided (which you should have done in a previous problem set), as well as the uncertainties in these fold changes (lfcSE column).
+
+Also look up how to perform ["shrinkage of log fold changes"](https://www.bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html#log-fold-change-shrinkage-for-visualization-and-ranking). Think about why this might be useful and when you would want to use this. Maybe check out the original [DESeq2 paper's](https://genomebiology.biomedcentral.com/articles/10.1186/s13059-014-0550-8) Figure 2 and the corresponding text for inspiration.
+
+```{r}
+
+DIY_MAplot <- function(res,
+                       L2FC_cutoff = 1,
+                       padj_cutoff = 0.05,
+                       colors = c(
+                         Upregulated = "darkred",
+                         Downregulated = "darkcyan",
+                         `Not sig.` = "darkgray"
+                       )){
+
+  res %>%
+    mutate(
+      conclusion = factor(
+        case_when(
+          log2FoldChange > abs(L2FC_cutoff) & padj < padj_cutoff ~ "Upregulated",
+          log2FoldChange < -abs(L2FC_cutoff) & padj < padj_cutoff ~ "Downregulated",
+          .default = "Not sig."
+        ),
+        levels = c(
+          "Upregulated",
+          "Downregulated",
+          "Not sig."
+        )
+      )
+    ) %>%
+    ggplot(
+      aes(
+        x = log10(baseMean),
+        y = log2FoldChange,
+        color = conclusion
+      )
+    ) +
+    geom_point(alpha = 0.3) +
+    scale_color_manual(
+      values = colors
+    ) +
+    theme_classic() +
+    xlab("log10(reads)") +
+    ylab("L2FC(RNA)") +
+    geom_hline(
+      yintercept = abs(L2FC_cutoff),
+      color = "black",
+      linetype = "dotted",
+      linewidth = 0.75
+    ) +
+    geom_hline(
+      yintercept = -abs(L2FC_cutoff),
+      color = "black",
+      linetype = "dotted",
+      linewidth = 0.75
+    )
+
+}
+
+DIY_Volcano <- function(res,
+                        L2FC_cutoff = 1,
+                        padj_cutoff = 0.05,
+                        colors = c(
+                          Upregulated = "darkred",
+                          Downregulated = "darkcyan",
+                          `Not sig.` = "darkgray"
+                        )){
+
+  res %>%
+    mutate(
+      conclusion = factor(
+        case_when(
+          log2FoldChange > abs(L2FC_cutoff) & padj < padj_cutoff ~ "Upregulated",
+          log2FoldChange < -abs(L2FC_cutoff) & padj < padj_cutoff ~ "Downregulated",
+          .default = "Not sig."
+        ),
+        levels = c(
+          "Upregulated",
+          "Downregulated",
+          "Not sig."
+        )
+      )
+    ) %>%
+    ggplot(
+      aes(
+        x = log2FoldChange,
+        y = -log10(padj),
+        color = conclusion
+      )
+    ) +
+    geom_point(alpha = 0.3) +
+    scale_color_manual(
+      values = colors
+    ) +
+    theme_classic() +
+    xlab("L2FC(RNA)") +
+    ylab("-log10(padj)") +
+    geom_vline(
+      xintercept = abs(L2FC_cutoff),
+      color = "black",
+      linetype = "dotted",
+      linewidth = 0.75
+    ) +
+    geom_vline(
+      xintercept = -abs(L2FC_cutoff),
+      color = "black",
+      linetype = "dotted",
+      linewidth = 0.75
+    ) +
+    geom_hline(
+      yintercept = -log10(padj_cutoff),
+      color = "black",
+      linetype = "dotted",
+      linewidth = 0.75
+    )
+
+}
+```
+
+```{r}
+#### ~ dex
+
+dds <- DESeqDataSetFromMatrix(
+  countData = cnt_mat,
+  colData = coldat,
+  design = ~ dex - 1
+)
+
+dds <- DESeq(dds)
+
+resultsNames(dds)
+
+res_df <- results(dds,
+                  contrast = list(
+                    "dextrt", "dexuntrt"
+                  )) %>%
+  as_tibble(
+    rownames = "gene_id"
+  ) %>%
+  na.omit()
+
+
+res_df_shrunk <- lfcShrink(dds,
+                  contrast = list(
+                    "dextrt", "dexuntrt"
+                  ),
+                  type = "ashr") %>%
+  as_tibble(
+    rownames = "gene_id"
+  ) %>%
+  na.omit()
+
+res_df_shrunk <- lfcShrink(dds,
+                  contrast = list(
+                    "dextrt", "dexuntrt"
+                  ),
+                  type = "ashr") %>%
+  as_tibble(
+    rownames = "gene_id"
+  ) %>%
+  na.omit()
+
+
+## MA plot (no shrinkage)
+DIY_MAplot(res_df)
+
+
+## MA plot (lfcShrinkg)
+DIY_MAplot(res_df_shrunk)
+
+
+## Volcano plot (no shrinkage)
+DIY_Volcano(res_df)
+
+
+## Volcano plot (lfcShrink)
+DIY_Volcano(res_df_shrunk)
+```
+
+```{r}
+#### ~ dex + cell
+
+dds2 <- DESeqDataSetFromMatrix(
+  countData = cnt_mat,
+  colData = coldat,
+  design = ~ dex + cell - 1
+)
+
+dds2 <- DESeq(dds2)
+
+resultsNames(dds2)
+
+res_df2 <- results(dds2,
+                  contrast = list(
+                    "dextrt", "dexuntrt"
+                  )) %>%
+  as_tibble(
+    rownames = "gene_id"
+  ) %>%
+  na.omit()
+
+
+res_df_shrunk2 <- lfcShrink(dds2,
+                           contrast = list(
+                             "dextrt", "dexuntrt"
+                           ),
+                           type = "ashr") %>%
+  as_tibble(
+    rownames = "gene_id"
+  ) %>%
+  na.omit()
+
+
+
+### Compare effect sizes (already did this for a problem set)
+### and uncertainties for two models
+
+
+res_comp <- res_df %>%
+  dplyr::inner_join(
+    res_df2,
+    by = "gene_id",
+    suffix = c("dex", "dex_cell")
+  )
+
+
+# Small difference
+res_comp %>%
+  ggplot(
+    aes(x = log2FoldChangedex,
+        y = log2FoldChangedex_cell)
+  ) +
+  geom_point(
+    alpha = 0.25
+  ) +
+  theme_classic() +
+  xlab("L2FC(RNA); ~ dex") +
+  ylab("L2FC(RNA); ~ dex + cell") +
+  geom_abline(
+    slope = 1,
+    intercept = 0,
+    color = "darkred",
+    linewidth = 0.75
+  )
+
+
+# Big difference
+res_comp %>%
+  ggplot(
+    aes(x = lfcSEdex,
+        y = lfcSEdex_cell)
+  ) +
+  geom_point(
+    alpha = 0.25
+  ) +
+  theme_classic() +
+  xlab("L2FC(RNA) se; ~ dex") +
+  ylab("L2FC(RNA) se; ~ dex + cell") +
+  geom_abline(
+    slope = 1,
+    intercept = 0,
+    color = "darkred",
+    linewidth = 0.75
+  )
+
+
+## MA plot (lfcShrink)
+
+DIY_MAplot(
+  res_df_shrunk2
+)
+```

@@ -1,0 +1,184 @@
+---
+title: "Analyzing Airway"
+format: html
+editor: visual
+---
+
+## Intro
+
+Time to put everything we've talked about together and analyze a real RNA-seq dataset from start to finish. We are going out like we began, with an analysis of the so-called ["airway dataset"](https://bioconductor.org/packages/release/data/experiment/html/airway.html), from [Himes et al. 2014](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0099625).
+
+Bioconductor hosts lots of datasets like this one on their repository. In most cases, you can load them as so-called SummarizedExperiment objects. To learn more about how these are structured and how to work with them, check out [this documentation](https://www.bioconductor.org/packages/release/bioc/vignettes/SummarizedExperiment/inst/doc/SummarizedExperiment.html).
+
+These are the packages you'll need to have installed to run all of the code discussed today:
+
+```{r}
+library(airway)
+library(dplyr)
+library(ggplot2)
+library(DESeq2)
+library(pheatmap)
+library(corrplot)
+library(ashr)
+```
+
+Some of these are CRAN packages that can be installed with `install.packages()`, and some are Bioconductor packages that can be installed with `BiocManager::install()`.
+
+## Load and and explore data
+
+Load the aiway data. Take a moment to look at the different objects to understand how this works
+
+```{r}
+
+data("airway")
+
+cnt_mat <- assay(airway)
+coldat <- colData(airway)
+rowdat <- rowData(airway)
+
+```
+
+## Exercise 1: Assess reproducibility
+
+First, let's make sure replicates agree with one another, and that there aren't massive batch effects to deal with. Check out the corrplot package for visualizing this kind of analysis. Make a heatmap with the pheatmap package, and see which samples cluster. Finally, make a PCA plot as an alternative visualization of which samples cluster:
+
+```{r}
+
+```
+
+## Exercise 2: Assess mitochondrial fraction
+
+One other QC check we can run is to assess what fraction of our reads come from mitochondrial RNA, that is, RNA transcribed from the mitochondrial chromosome (seqname = "MT"). Use the rowData() of the airway SummarizedExperiment object to figure out whcih genes these are, and make a bar plot of the fraction of reads in each sample that are of mitochondrial origin. Make sure the y-axis is scaled to range from 0 and 1.
+
+```{r}
+
+```
+
+## Exercise 3: Run DESeq2
+
+Hopefully you are confident in the data's quality. Time to run a differential expression analysis. There are two models worth fitting:
+
+1.  `~ dex`
+2.  `~ dex + cell`
+
+The former just averages data from replicates of the same dexamethasone treatment. The latter attempts to regress out patient-specific batch effects. Compare the output of both of these models by assessing the log2FoldChange's provided (which you should have done in a previous problem set), as well as the uncertainties in these fold changes (lfcSE column).
+
+Also look up how to perform ["shrinkage of log fold changes"](https://www.bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html#log-fold-change-shrinkage-for-visualization-and-ranking). Think about why this might be useful and when you would want to use this. Maybe check out the original [DESeq2 paper's](https://genomebiology.biomedcentral.com/articles/10.1186/s13059-014-0550-8) Figure 2 and the corresponding text for inspiration.
+
+```{r}
+
+# Som helper functions for you to start with
+
+DIY_MAplot <- function(res,
+                       L2FC_cutoff = 1,
+                       padj_cutoff = 0.05,
+                       colors = c(
+                         Upregulated = "darkred",
+                         Downregulated = "darkcyan",
+                         `Not sig.` = "darkgray"
+                       )){
+
+  res %>%
+    mutate(
+      conclusion = factor(
+        case_when(
+          log2FoldChange > abs(L2FC_cutoff) & padj < padj_cutoff ~ "Upregulated",
+          log2FoldChange < -abs(L2FC_cutoff) & padj < padj_cutoff ~ "Downregulated",
+          .default = "Not sig."
+        ),
+        levels = c(
+          "Upregulated",
+          "Downregulated",
+          "Not sig."
+        )
+      )
+    ) %>%
+    ggplot(
+      aes(
+        x = log10(baseMean),
+        y = log2FoldChange,
+        color = conclusion
+      )
+    ) +
+    geom_point(alpha = 0.3) +
+    scale_color_manual(
+      values = colors
+    ) +
+    theme_classic() +
+    xlab("log10(reads)") +
+    ylab("L2FC(RNA)") +
+    geom_hline(
+      yintercept = abs(L2FC_cutoff),
+      color = "black",
+      linetype = "dotted",
+      linewidth = 0.75
+    ) +
+    geom_hline(
+      yintercept = -abs(L2FC_cutoff),
+      color = "black",
+      linetype = "dotted",
+      linewidth = 0.75
+    )
+
+}
+
+DIY_Volcano <- function(res,
+                        L2FC_cutoff = 1,
+                        padj_cutoff = 0.05,
+                        colors = c(
+                          Upregulated = "darkred",
+                          Downregulated = "darkcyan",
+                          `Not sig.` = "darkgray"
+                        )){
+
+  res %>%
+    mutate(
+      conclusion = factor(
+        case_when(
+          log2FoldChange > abs(L2FC_cutoff) & padj < padj_cutoff ~ "Upregulated",
+          log2FoldChange < -abs(L2FC_cutoff) & padj < padj_cutoff ~ "Downregulated",
+          .default = "Not sig."
+        ),
+        levels = c(
+          "Upregulated",
+          "Downregulated",
+          "Not sig."
+        )
+      )
+    ) %>%
+    ggplot(
+      aes(
+        x = log2FoldChange,
+        y = -log10(padj),
+        color = conclusion
+      )
+    ) +
+    geom_point(alpha = 0.3) +
+    scale_color_manual(
+      values = colors
+    ) +
+    theme_classic() +
+    xlab("L2FC(RNA)") +
+    ylab("-log10(padj)") +
+    geom_vline(
+      xintercept = abs(L2FC_cutoff),
+      color = "black",
+      linetype = "dotted",
+      linewidth = 0.75
+    ) +
+    geom_vline(
+      xintercept = -abs(L2FC_cutoff),
+      color = "black",
+      linetype = "dotted",
+      linewidth = 0.75
+    ) +
+    geom_hline(
+      yintercept = -log10(padj_cutoff),
+      color = "black",
+      linetype = "dotted",
+      linewidth = 0.75
+    )
+
+}
+
+```

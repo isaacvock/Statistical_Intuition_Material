@@ -1,0 +1,49 @@
+---
+title: "GSEA Bonus Problems"
+format: html
+editor: visual
+---
+
+## Intro
+
+The problem set for the GSEA week (Week 10) is also the asynchronous activity from
+the RNA-seq Analysis week (Week 11). The problems below are bonus challenge
+problems that you can tackle for extra credit if you'd like.
+
+
+## Challenge problem 1: DIY GSEA
+
+Take a crack at building your own implementation of GSEA from
+scratch. As a reminder, the algorithm works as follows:
+
+1. Order genes in your analysis by some metric (use log2-fold change in expression level for this case).
+2. Calculate a running enrichment score by going through the ordered list of genes.
+  - Each time you encounter a gene in the set of interest, increment the score by |ranking metric| / sum(|ranking metric| for genes in set), where |x| denotes "absolute value of x".
+  - Each time you encounter a gene not in the set of interest, decrease the score by 1 / (number of genes not in set).
+3. Your enrichment score is the largest magnitude score your running enrichment score hits during step 2.
+4. To calculate a p-value, create a null gene set that is the same size as the
+gene set of interest by randomly sampling from all genes. Calculate an 
+enrichment score for this null set.
+5. Repeat step 4 10,000 times to get a distrubtion of null enrichment scores.
+6. Calculate the p-value as the fraction of the null enrichment scores
+that are larger in magnitude than the enrichment score you got for your
+non-random gene set.
+
+
+```{r}
+
+```
+
+
+## Challenge problem 2: ORA vs. GSEA
+
+In class, we argued that GSEA is a more reproducible
+and rigorous alternative to simple overrepresentation
+analyses (ORA). I stand by this assessment, but you
+may be interested in checking how much of a difference
+it makes on the particular dataset we have worked with
+a lot during this unit. 
+
+
+## Challenge problem 3: Permutation strategies
+

@@ -1,0 +1,94 @@
+---
+title: "Intro to Causal Inference"
+format: html
+editor: visual
+---
+
+## Exercise 1: A basic simulation of cause and effect
+
+Below I simulate a simple causal system (A causes B). The general recipe for this
+kind of simulation is:
+
+1. Draw the variable(s) not influenced by another other modeled variable from
+some distribution (standard normal is simplest sensible choice).
+2. If a variable X is caused by a variable Y, simulate X from a normal distribution
+with mean a*Y, for a you choose.
+3. Set all the necessary causal influence strength parameters (a in point 2) and
+simulate all variables.
+
+Fit a simple linear model to this data (B ~ A) to confirm that B is correlated
+with A.
+
+```{r}
+### Simulation
+
+# Parameters
+N <- 300 # Number of data points
+ab <- 0.5 # Strength of A -> B effect
+sig <- 0.25 # noise
+
+# Simulate data
+A <- rnorm(N)
+B <- rnorm(N, ab*A, sd = sig)
+
+### Fit linear model
+
+```
+
+
+## Exercise 2: Confounders
+
+Below I simulate a confounder (C causes A and B, but A and B are not directly
+causally related). Fit two linear models to this data, one where you just 
+regress B vs. A (B ~ A) and one where you add C to the mix (B ~ A + C). Check the
+magnitude and significance of the A parameter in both cases. Is it the same?
+
+```{r}
+### Simulation
+
+# Parameters
+N <- 300 # Number of data points
+ca <- 0.5 # Strength of C -> A
+cb <- -0.5 # Strength of C -> B
+sig <- 0.25 # Amount of noise/variability
+
+# Simulate data
+C <- rnorm(N)
+A <- rnorm(N, mean = ca*C, sd = sig)
+B <- rnorm(N, mean = cb*A, sd = sig)
+
+### Fit linear models
+
+```
+
+
+## Exercise 3: Colliders
+
+Simulate the model A -> C <- B and fit a regression model relating B to just A
+(B ~ A) and to A and C (B ~ C + A). Check the
+magnitude and significance of the A parameter in both cases. Is it the same?
+
+
+```{r}
+
+
+```
+
+
+## Exercise 4 (extra credit): In-class example
+
+Check the Day2 slides for the "Quiz" problem, where I propose a DAG and ask
+what should be included in a regression to infer if A causes B. The variable
+U is "unobserved", meaning you can't include it in your regression. Simulate data
+from this DAG and test your proposed answer by showing that if A causes B,
+you get a strong A-to-B correlation in your regression, and if A does not cause
+B, you don't.
+
+Proposed regression model: 
+
+
+Simulation:
+
+```{r}
+
+```

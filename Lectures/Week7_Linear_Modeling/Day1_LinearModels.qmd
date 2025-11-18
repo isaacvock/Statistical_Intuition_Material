@@ -1,0 +1,137 @@
+---
+title: "Linear modeling"
+format: html
+editor: visual
+---
+
+## Exercise 1: Normal distribution model vs. least squares
+
+Below I simulate some data that follows a linear trend. Fit a line to this
+data with two strategies:
+
+1. Find the maximum likelihood parameters of a normal distribution model,
+where the mean of the normal distribution is a*x + b, where a and b are parameters
+you want to estimate. The normal distribution will have standard deviation
+$\sigma$, which you will also estimate.
+2. Find the line that minimizes the squared error between the line y = a*x + b
+and the data. You can also use `optim()` for this task.
+
+Compare the slope and intercept parameters you get.
+
+
+```{r}
+### Simulation parameters
+
+# Amount of data 
+N <- 10
+
+# Slope
+a <- 0.5
+
+# Intercept
+b <- 0.2
+
+# Standard deviation
+noise <- 0.1
+
+
+### Simulate data
+
+x <- rnorm(N)
+y <- rnorm(N, mean = a*x + b, sd = noise)
+
+
+### Fit a line using a Normal model
+
+# calculate -log(likelihood) of model
+# so that `optim()` can minimize it
+#
+# pars will be a vector of size 3 (slope,
+# intercept, standard deviation).
+normal_ll <- function(pars, y, x){
+  
+}
+
+
+
+### Fit a least squared error line
+
+# calculate squared error so that
+# `optim()` can minimize it
+#
+# You don't need to estimate a standard deviation
+# parameter anymore, so pars is a vector of size 2
+squared_error <- function(pars, y, x){
+  
+}
+
+
+fit <- optim(
+  par = c(0, 0),
+  fn = squared_error,
+  y = y,
+  x = x,
+  method = "L-BFGS-B",
+  lower = c(-Inf, -Inf),
+  upper = c(Inf, Inf)
+)
+
+```
+
+
+
+## Exercise 2: Multi-linear regression with `lm()`
+
+Below I simulate data being correlated with multiple independent variables.
+Fit the model $y = a*x1 + b*x2 + c$ using `lm()`. Does it accurately
+estimate the simulated a, b, and c?
+
+```{r}
+
+### Simulation parameters
+
+# Number of data points
+N <- 10
+
+# x1 slope
+a <- 0.5
+
+# x2 slope
+b <- -0.3
+
+# intercept
+c <- 1.2
+
+# Standard deviation
+sigma <- 0.3
+
+
+### Simulate data
+
+x1 <- rnorm(N)
+x2 <- rnorm(N)
+y <- rnorm(N, mean = a*x1 + b*x2 + c, sd = sigma)
+
+### Fit data with `lm()`
+
+
+
+```
+
+
+## Exercise 3: Categorical regression with `lm()`
+
+Simulate and fit categorical data using `lm()`. Your simulation should include:
+
+1. An x that is a factor with two levels (call them whatever you like). It might
+be easiest if at first you just have this be 0 and 1, and then when you give the
+data to `lm()` convert it to a bona fide factor.
+2. A slope parameter that describes how different the average values of y are
+for the two x values.
+3. An intercept parameter that describes the average value of y for x == 0.
+
+
+```{r}
+
+
+```

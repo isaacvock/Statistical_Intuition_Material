@@ -1,0 +1,71 @@
+---
+title: "Intro to Statistical Modeling"
+format: html
+editor: visual
+---
+
+## Introduction
+
+The challenge we are faced with when analyzing RNA-seq
+data, or any data for that matter, is to draw conclusions in a way that accounts for the randomness inherit in our data. In the last unit, we introduced a number of tools, i.e., probability distributions, for describing common types of randomness. Once we have a sense of how to describe the variance in our data, i.e., the combination of probability distributions that represent good "models" of our data, how do we put these models to use? The answer to this question is known as "fitting the model to your data", and is the topic of this unit.
+
+
+First things first, download the data you be fitting a model to today.
+
+
+```{r}
+library(readr)
+
+data_to_fit <- read_csv("https://gist.githubusercontent.com/isaacvock/a787c64ab6b23196fd87b39c139f87fa/raw/a5fbd77c46a59014ff525e298ef721f2b7f4b56a/gistfile1.txt")
+
+# View data
+data_to_fit
+```
+
+
+
+## Exercise 1: Fit with simulations and vibes
+
+Figure out a Poisson distribution lambda parameter that describes this data well.
+Do this by simulating data from a number of different Poisson distributions and 
+compare it to the real data. 
+
+```{r}
+
+
+```
+
+## Exercise 2: Fit by looking at the likelihood function
+
+Make a plot of the value of the total likelihood of the data for different values
+of lambda:
+
+```{r}
+
+
+```
+
+What is your best guess for a good lambda estimate?
+
+Answer: 
+
+## Exercise 3: Fitting a better model
+
+
+Fit a negative binomial distribution model to the data, this time getting your computer to do it using the `optim()` function (you can check out [this](https://www.ime.unicamp.br/~cnaber/optim_1.pdf) and/or [this](https://kevintshoemaker.github.io/NRES-746/LECTURE5.html#Derivative_based_methods) resource for help).
+
+
+```{r}
+
+nb_likelihood <- function(pars, y){
+  
+}
+
+fit <- optim()
+
+```
+
+What is the your best guess for a good lambda estimate?
+
+Answer: 
+

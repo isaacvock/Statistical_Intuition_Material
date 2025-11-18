@@ -1,0 +1,313 @@
+---
+title: "Day2_BuildDESeq2"
+format: html
+editor: visual
+---
+
+## Introduction
+
+Today, we will continue to explore DESeq2's analysis of a simulate data.
+Our goal will be to improve upon the naive z-test strategy we implemented
+in Day 1 and try to catch up to the performance of DESeq2, with just a few small tweaks. In doing so, we will discover what makes DESeq2 work as well as it does.
+
+Below is the same simulation as in Day 1, which we will use in all of today's exercises to test and refine our methods:
+
+```{r}
+
+### Helper function used in simulation code
+inv_logit <- function(x) exp(x) / (1 + exp(x))
+
+
+### Simulate RNA-seq count matrix
+#'
+#' Simulates a read count matrix with `num_genes` rows and `num_replicates*2` columns. Of the `num_genes` genes simulated,
+#' `num_sig` will be significantly differentially expressed. The genes
+#' are creatively named like "Genei", where i is a number from 1 to `num_genes`. Genes 1 to `num_sig` will be the differentially expressed genes, and genes (`num_sig + 1`) to `num_genes` will be **NOT** differentially expressed. For simplicity, only two biological conditions, referred to as "Untreated" and "Treated", are simulated.
+#' 
+#' RNA-seq is a measure of relative RNA abundance. Thus, for each gene in each of the two simulated biological conditions, a random number will be drawn representing the average molecular abundance of that RNA. The average number of reads simulated for that gene is then the total number of simulated reads (`depth`) * the gene's fractional abundance, calculated as its molecular abundance divided by the sum of all of the other molecular abundances.
+#' 
+#'
+#' @param num_genes Number of genes to simulate
+#' @param num_replicates Number of replicates to simulate for each of the two simulated biological conditions.
+#' @param depth Total number of reads to simulate. 
+#' @param num_sig Number of differentially expressed genes to simulate.
+#' @param L2FC_mean Average L2FC(RNA) for differentially expressed genes. By default, distribution of L2FC's is symmetric about 0, with just as much upregulation as downregulation.
+#' @param L2FC_sd Standard deviation of L2FC's for differentially expressed genes. Larger values means larger average effect sizes.
+#' @param dispersion Dispersion parameter used for negative binomial
+#' read count simulation (`size` parameter in `rnbinom()`).
+#' @param RNA_percentage_lmean The levels of an RNA will be drawn from
+#' a logit-Normal distribution with this logit mean. Bit tricky to intuit values of it, and the mean doesn't actually effect much as this will get turned into a fraction by dividing by the sum of all values drawn from this distribution.
+#' @param RNA_percentage_lsd The levels of RNA will be drawn from a logit-Normal distribution with this logit sd.
+#' @return A list with 3 elements: 1) `count_matrix`, the simulated count matrix with `num_genes` rows and `num_replicates`*2 columns; 2) `metadata_df`, a data frame with one column, "condition", denoting whether each sample (the row names of the data frame) is from the "Untreated" or "Treated" condition; 3) `ground_truth`, a tibble with columns "Gene" (the name of the simulated gene), "true_L2FC" (the true log2-fold change in molecular abundance between untreated and treated; i.e., true numerator of the test statistic), and "true_se" (the true replicate to total standard deviation of the difference in sample means; i.e., true denominator of the test statistic).
+simulate_rnaseq <- function(num_genes = 10000,
+                            num_replicates = 3,
+                            depth = num_genes * 1000,
+                            num_sig = round(num_genes * 0.1),
+                            L2FC_mean = 0,
+                            L2FC_sd = 1,
+                            dispersion = 75,
+                            RNA_percentage_lmean = -11.5,
+                            RNA_percentage_lsd = 1.25){
+
+  # log2-fold changes in RNA levels
+  L2FCs <- c(
+    rnorm(num_sig, mean = L2FC_mean, sd = L2FC_sd),
+    rep(0, times = num_genes - num_sig)
+  )
+
+  # What percentage of reads should come from each RNA (on average)
+  RNA_levels_ctl <- rnorm(num_genes,
+                      mean = RNA_percentage_lmean,
+                      sd = RNA_percentage_lsd)
+
+  RNA_percentages_ctl <- inv_logit(RNA_levels_ctl) / sum(inv_logit(RNA_levels_ctl))
+  RNA_percentages_exp <- (inv_logit(RNA_levels_ctl) * (2 ^ L2FCs)) / sum(inv_logit(RNA_levels_ctl ) * (2 ^ L2FCs))
+
+
+  # Average read counts in each condition
+  avg_readcounts_ctl <- RNA_percentages_ctl * depth
+  avg_readcounts_exp <- RNA_percentages_exp * depth
+
+  # Simulate read counts from negative binomials
+  ctl_readcounts <- rnbinom(
+    num_genes * num_replicates,
+    mu = rep(avg_readcounts_ctl, each = num_replicates),
+    size = dispersion
+  )
+
+  exp_readcounts <- rnbinom(
+    num_genes * num_replicates,
+    mu = rep(avg_readcounts_exp, each = num_replicates),
+    size = dispersion
+  )
+
+  # Construct count matrix
+  simulated_cntmat_ctl <- matrix(ctl_readcounts,
+                             nrow = num_genes,
+                             ncol = num_replicates,
+                             byrow = TRUE)
+
+  simulated_cntmat_exp <- matrix(
+    exp_readcounts,
+    nrow = num_genes,
+    ncol = num_replicates,
+    byrow = TRUE
+  )
+
+  simulated_cntmat <- cbind(simulated_cntmat_ctl, simulated_cntmat_exp)
+
+  rownames(simulated_cntmat) <- paste0("Gene", 1:nrow(simulated_cntmat))
+  colnames(simulated_cntmat) <- paste0("Sample", 1:ncol(simulated_cntmat))
+
+
+  # Save metadata about each sample
+  metadf <- data.frame(
+    condition = factor(rep(
+      c("Untreated", "Treated"),
+      each = num_replicates
+    ),
+    levels = c("Untreated", "Treated"))
+  )
+  rownames(metadf) <- colnames(simulated_cntmat)
+
+
+  # Calculate true difference of means standard error
+  sds_ctl <- avg_readcounts_ctl + (avg_readcounts_ctl^2)/dispersion
+  sds_exp <- avg_readcounts_exp + (avg_readcounts_exp^2)/dispersion
+  sds <- sqrt((sds_ctl^2)/num_replicates + (sds_exp^2)/num_replicates)
+
+  return(list(
+    count_matrix = simulated_cntmat,
+    metadata_df = metadf,
+    ground_truth = dplyr::tibble(
+      Gene = rownames(simulated_cntmat),
+      true_L2FC = L2FCs,
+      true_se = sds
+    )
+  ))
+
+}
+
+
+# Simulate a dataset to analyze
+set.seed(1234)
+simulated_data <- simulate_rnaseq()
+
+```
+
+## Exercise 1: "What's the big difference?"
+
+In the Day 1 exercises, you should have discovered that the FDR of DESeq2 is similar to that of the more conservative test (t-test), but that its power is similar to that of the less conservative test (z-test). How did DESeq2 manage to have its cake and eat it too?
+
+At the end of the day, I can tell you that DESeq2 essentially performs a z-test. It calls it an "asymptotic Wald test", but that's just strategic jargon for "z-test". So it takes some effect size, divides it by some uncertainty, and plugs it into `2*pnorm(-abs(effect_size / uncertainty))`. Thus, either the effect size, the uncertainty, or both are systematically different from that of our naive approach.
+
+In the output of DESeq2's `results()` function, you will find columns named "log2FoldChange" and "lfcSE". These are the effect sizes and uncertainties, respectively. The code below compares these and generates an informative plot:
+
+```{r}
+library(DESeq2)
+library(dplyr)
+library(ggplot2)
+library(MASS)
+
+
+##### Functions we will use later #####
+
+get_density <- function(x, y, ...){
+  dens <- MASS::kde2d(x, y, ...)
+  ix <- findInterval(x, dens$x)
+  iy <- findInterval(y, dens$y)
+  ii <- cbind(ix, iy)
+  return(dens$z[ii])
+}
+
+
+##### DESeq2 analysis #####
+
+dds <- DESeqDataSetFromMatrix(countData = simulated_data$count_matrix,
+                              colData = simulated_data$metadata_df,
+                              design = ~ condition)
+
+dds <- DESeq(dds)
+
+resultsNames(dds)
+
+res <- results(dds, name="condition_Treated_vs_Untreated")
+
+results_df <- res %>% as_tibble(rownames = "Gene")
+
+##### Z-test analysis #####
+
+
+z_effect_sizes <- rep(0, times = nrow(simulated_data$count_matrix))
+z_uncertainties <- z_effect_sizes
+
+for(i in 1:nrow(simulated_data$count_matrix)){
+  
+  tres <- t.test(log2(simulated_data$count_matrix[i,1:3] + 1),
+                     log2(simulated_data$count_matrix[i,4:6] + 1))
+  
+  z_effect_sizes[i] <- diff(tres$estimate)
+  z_uncertainties[i] <- tres$stderr
+
+}
+
+z_df <- tibble(
+  Gene = rownames(simulated_data$count_matrix),
+  z_L2FC = z_effect_sizes,
+  z_se = z_uncertainties
+)
+
+##### Comparison #####
+
+results_df %>%
+  dplyr::inner_join(
+    z_df,
+    by = "Gene"
+  ) %>%
+  mutate(
+    density = get_density(
+      x = z_L2FC,
+      y = log2FoldChange,
+      n = 200
+    )
+  ) %>%
+  ggplot(
+    aes(x = z_L2FC,
+        y = log2FoldChange,
+        color = density)
+  ) +
+  geom_point() + 
+  theme_classic() +
+  scale_color_viridis_c() +
+  xlab("Z-test effect size") + 
+  ylab("DESeq2 effect size") +
+  geom_abline(
+    slope = 1,
+    intercept = 0,
+    color = "darkred",
+    linetype = "dotted",
+    linewidth = 0.75
+  )
+
+results_df %>%
+  dplyr::inner_join(
+    z_df,
+    by = "Gene"
+  ) %>%
+  mutate(
+    density = get_density(
+      x = z_se,
+      y = lfcSE,
+      n = 200
+    )
+  ) %>%
+  ggplot(
+    aes(    
+      x = z_se,
+      y = lfcSE,
+      color = density)
+  ) +
+  geom_point() + 
+  theme_classic() +
+  scale_color_viridis_c() +
+  xlab("Z-test uncertainty") + 
+  ylab("DESeq2 uncertainty") +
+  geom_abline(
+    slope = 1,
+    intercept = 0,
+    color = "darkred",
+    linetype = "dotted",
+    linewidth = 0.75
+  ) +
+  coord_cartesian(
+    xlim = c(0, 0.7),
+    ylim = c(0, 0.7)
+  )
+
+```
+
+Which are different? In what way?
+
+
+## Exercise 2: One uncertainty to rule them all
+
+One of the special things about RNA-seq data is that it is high-throughput
+data. We don't just have data for 1 gene, we have data for 10,000 genes. Maybe we can use this...
+
+The reason our naive z-test does not control FDRs is because our uncertainty estimates are not accurate enough. What if instead of using noisy estimates of our uncertainty from 3 replicates of data for each condition, we use the average of ALL the noisy uncertainty estimates? This method will be brilliant if every gene is expected to have the same amount of variability in its data (i.e., the same uncertainty in the difference in log2 average read counts). While we will explore why this is likely a bad assumption next exercise, perhaps it works well enough.
+
+Loop through the simulated data and store the noisy uncertainty estimates for each gene, the things that would normally go in the denominator of your test statistic. Then calculate the average uncertainty, and use that to calculate p-values for each gene. That is, loop through the data once more but use this average uncertainty for every single z-test rather than the gene-specific noisy uncertainty:
+
+```{r}
+
+
+```
+
+
+FDR:
+Power:
+
+Did things get better?
+
+
+## Exercise 3: Follow the patterns
+
+As mentioned above, the idea of using a single global average uncertainty is probably a bad one. For example, if you plot the average read counts vs. DESeq2's uncertainty estimate, you will see that genes with lower average read counts have much higher uncertainties than those with higher average read counts. Maybe we can use this trend to our advantage?
+
+Like in Exercise 2, loop through the simulated data to get a vector of noisy uncertainties from each gene. Fit the following curve to this data using the `nls()` function (i.e., estimate a and b in this model):
+
+$$
+\text{noisy uncertainty}^2 = \frac{a}{\text{avg. read count}} + b
+$$
+This relationship comes from a negative binomial model of your read counts. You can see the end of my Day 2 slide deck for the mathematical details.
+
+Loop through the data once more, this time using the fitted uncertainty (`nlsfit$fitted()`) as your uncertainty for each gene:
+
+```{r}
+
+```
+
+FDR:
+Power:
+
+Is this better?

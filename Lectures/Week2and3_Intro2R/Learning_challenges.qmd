@@ -1,0 +1,165 @@
+---
+title: "Learning challenges"
+format: 
+  pdf:
+    toc: true
+editor: visual
+---
+
+This exercise will have you learn something new about R. Try to complete one and add it to the R script you turn in on 2/5. It is not required but will be extra credit if you do. If you're able to finish one of these during class time, feel free to try one of the other two as well.
+
+## Learning R: overview
+
+Learning R means learning how to use functions in R and its many installable packages. Resources that will help with this include:
+
+1. Function documentation, accessed via `?<function_name>`.
+  - This will tell you 1) what the function is designed to do, 2) what its arguments are 3) What it's output is, and 4) Any extra information about using this function that is worth knowing. It will also provide examples you can run to see its basic use.
+  - AI can help explain jargon that can sometimes plague this resource.
+2. Vignettes, usually hosted on an R package's website.
+  - These are great at walking you through the most common use cases of a particular package, while also introducing how to use specific functions from the package.
+  - If a package is a CRAN package, you can either Google "<package name> CRAN", and find the vignettes through the CRAN link, or Google "<package name> R" or "<package name> R Github" to find the package's website.
+  - Not all R packages have vignettes, but most serious packages worth using do.
+3. Cheatsheets, though only some packages have these
+  - Widely used R packages often have cheatsheets that you can look up, which are one page overviews of almost all of the important functions implemented in that package. Just Google "<package name> cheatsheet" to see if you can find such a cheatsheet. For an example of what you would be looking for, you can checkout the [forcats website](https://forcats.tidyverse.org/), which has a section titled "Cheatsheet".
+3. Generative AI
+  - Try and reserve this for filling small knowledge gaps. Great to have it teach you what you need to know to solve a problem yourself rather than having it solve it for you in one go.
+  - A little bit of prompt engineering ("Imagine you are an expert in R", "Imagine you are an expert in the tidyverse and making visualizations with ggplot", etc.) can help increase output quality.
+  - Great for writing up tutorials on basic aspects of a programming language, like how to work with the most common data structures (e.g., vectors, factors, data frames, and lists in R) or the basics of a really popular library (like dplyr or ggplot2).
+
+## Challenge option A: Learn about factors and forcats
+
+Take on this challenge if you don't know much about factors in R.
+
+You've collected some RNA-seq data that you are trying to analyze comparing wild-type (WT) and knockout (KO) human cell lines under different conditions. However, your metadata file has inconsistent labeling. Before you can proceed with differential expression or downstream analysis, you need to ensure your sample labels are clear and consistent.
+
+Your metadata is a table with a column called `genotype` that looks like:
+
+```{r}
+genotype <- c("WT", "wt", "WILD TYPE", "KO", "ko", "Knockout", "wildtype??")
+```
+
+1. Have an AI tool of your choice provide a quick tutorial on the basics of factors in R. Something like "Imagine you are an expert in R. Give me an crash course on factors in R that is accessible for beginners. Please avoid using undefined technical jargon."
+
+2. Convert the genotype vector to a factor.
+
+3. Checkout the [forcats package](https://forcats.tidyverse.org/). Figure out how to use the `fct_recode()` function from that package to clean up the genotype vector. The goal is for there to only be "WT" and "KO" in the final vector.
+
+### Bonus challenges
+
+4. Figure out how to achieve the same thing you did in 3. with `fct_collapse()` instead.
+
+5. Reorder the factor so that the more common factor is "first".
+
+
+## Challenge option B: Learn about purrr and its map functions
+
+This challenge will have you learn about purrr, a library for replacing for loops in certain cases with a cleaner and easier to read alternative.
+
+1. Write a single line of code using a purrr function that does the same thing that the following function does:
+
+```{r}
+
+testlist <- list(
+  c(1, 10, 100),
+  c(2, 4, 8, 32)
+)
+
+log_transform_list <- function(inputList){
+  
+  output_list <- vector(mode = "list",
+                        length = length(inputList))
+  
+  for(i in seq_along(inputList)){
+    
+    output_list[[i]] <- log(inputList[[i]])
+    
+  }
+  
+  return(output_list)
+  
+}
+
+log_transform_list(testlist)
+
+```
+
+2. Now do the same for this function:
+
+```{r}
+
+set.seed(123)
+testlist <- list(
+  rnorm(1000),
+  runif(100),
+  1:10000
+)
+
+sum_list <- function(inputList){
+  
+  out_vect <- rep(0, times = length(inputList))
+  
+  for(i in seq_along(inputList)){
+    
+    out_vect[i] <- sum(inputList[[i]])
+    
+  }
+  
+  return(out_vect)
+  
+}
+
+sum_list(testlist)
+```
+
+
+### Bonus challenges
+
+3. Benchmark your purrr solution in 2. versus the `sum_list()` function with `bench::mark()`. Is one faster than the other? 
+
+4. Check out the furrr package. furrr speeds up purrr functions via parallelization (having your computer do multiple things in the "loop" at once). Solve problem 2. with furrr now, and benchmark it against the purrr and for loop solutions. Who comes out on top? By how much?
+
+
+## Challenge option C: Learn about data.table
+
+If you are already familiar with dplyr, take a shot at familiarizing yourself with data.table via this exercise.
+
+1. Figure out how to do the following in data.table:
+
+```{r}
+library(dplyr)
+set.seed(123)
+
+tibble(
+  col1 = rnorm(1000),
+  col2 = runif(1000),
+  letter = sample(c("A", "B", "C"), size = 1000, replace = TRUE)
+) %>%
+  mutate(
+    lower_letter = tolower(letter)
+  ) %>%
+  filter(col1 > -2) %>%
+  group_by(letter, lower_letter) %>%
+  summarise(
+    avg_col2 = mean(col2),
+    n = n()
+  )
+```
+
+2. Benchmark the dplyr and data.table implementations with `bench::mark()`. Which is faster? By how much?
+
+
+### Bonus challenge
+
+3. On Canvas, there is a file called dt_exercise_data.tsv, in the "Week2and3_R" folder's "Example_Data" folder. This is a tsv file with 2 columns (no column names). Both columns contain numbers. For example, a small version of this table might look like:
+
+```{r}
+#| echo: false
+
+print(data.frame(
+  col1 = c(3, 4, 2),
+  col2 = c(4, 3, 5)
+))
+```
+
+  - Compare the nth smallest number in `col1` to the nth smallest number in `col2`, calculating the absolute difference between each of these pairs. Sum up all of the absolute differences. In the example above, that mean calculating: |2 - 3| + |3 - 4| + |4 - 5| = 3. With the table on Canvas you should get 936063.
+  - Implement a strategy to calculate this total absolute difference in both dplyr and data.table. Benchmark and compare both solutions. Which is faster? By how much?

@@ -1,0 +1,311 @@
+---
+title: "K-means clustering"
+format: html
+editor: visual
+---
+
+## Intro
+
+At this point in the class, we have learned how to perform a differential expression analysis with RNA-seq data. With this approach, we can identify individual genes that are up or down regulated in one context vs. another. In biology though, cells rarely regulate genes in isolation. Rather, sets of genes are typically co-regulated as cells aim to finely tune the output of specific biochemical pathways. Thus, we often are interested in identifying **clusters** of genes behaving similarly across a set of samples and biological conditions. How we might go about identifying such clusters is the topic of this unit. 
+
+**Clustering** is a big topic on which entire courses can be taught. In this unit we will scratch the surface by exploring one of the most popular (and also one of the simplest) clustering strategies: k-means clustering. Today, you will take a shot at coming up with this strategy yourself, implement the strategy with your own R code, and see how you should actually perform this analysis strategy in practice. 
+
+Below are some functions we will use in the following exercises. **Run this code block before you do anything else!**
+
+```{r}
+### Metrics for scoring efficacy of clustering strategies
+calc_metrics <- function(predicted_cluster, true_cluster){
+
+  tab <- table(predicted_cluster, true_cluster)
+
+  ### ARI
+  if(all(dim(tab)==c(1,1))) return(1)
+  a <- sum(choose(tab, 2))
+  b <- sum(choose(rowSums(tab), 2)) - a
+  c <- sum(choose(colSums(tab), 2)) - a
+  d <- choose(sum(tab), 2) - a - b - c
+  ARI <- (a - (a + b) * (a + c)/(a + b + c + d)) /
+    ((a + b + a + c)/2 - (a + b) * (a + c)/(a + b + c + d))
+
+
+  ### TPR
+  TPR <- sum(diag(tab)) / sum(tab)
+
+
+  return(c(ARI = ARI, TPR = TPR))
+
+
+}
+
+### Simple simulation of clustered data in 1D
+simple_1Dsim <- function(n = 100, k = 3,
+                       sds = 1,
+                       min_mean = -3,
+                       max_mean = 3){
+
+  means <- seq(from = min_mean, to = max_mean, length.out = k)
+
+  cluster <- rep(c(1:k), length.out = n)
+
+  data <- rnorm(n, mean = means[cluster],
+                sd = sds)
+
+  return(
+    tibble(
+      true_cluster = factor(cluster),
+      x = data
+    )
+  )
+
+}
+
+
+### reorder output of kmeans (when using `calc_metrics()`)
+kmeans_reorder <- function(kfit, data){
+
+  cluster_means <- tapply(data, kfit$cluster, mean)
+
+  ordered_ids <- order(cluster_means)
+
+  new_cluster <- match(kfit$cluster, ordered_ids)
+
+  return(new_cluster)
+
+}
+
+
+### Simulated RNA-seq data with clusters
+# Parameters and output named as if this is a time course
+# simulation, but this could also be considered any multi-group
+# simulation.
+simulate_rnaseq_clusters <- function(
+    n_genes = 3000,
+    ns_genes = 1000,
+    n_timepoints = 4,
+    n_replicates = 3,
+    k = 3,
+    total_count = (n_genes + ns_genes)*1000,
+    mean_up = 1.5,
+    sd_up   = 0.2,
+    mean_down = -1.5,
+    sd_down   = 0.2,
+    no_change_range = c(-0.2, 0.2),
+    logit_normal_mean = -11.5,
+    logit_normal_sd   = 1.25,
+    disp = 0.1,
+    random_seed = NULL
+) {
+
+  if(!is.null(random_seed)){
+    set.seed(random_seed)
+  }
+
+  # -- 1) Validate inputs --
+  max_clusters <- 3^(n_timepoints - 1)
+  if(k > max_clusters) {
+    stop(paste("k cannot exceed 3^(n_timepoints - 1) =", max_clusters))
+  }
+
+  # -- 2) Enumerate all possible up/down/no-change patterns for T-1 intervals --
+  #    Each time point (2..T) can be: -1 => down, 0 => no-change, +1 => up
+  all_patterns <- expand.grid(rep(list(c(-1, 0, 1)), n_timepoints - 1))
+  # all_patterns is a data.frame with each row = pattern for T-1 steps.
+  # Number of rows = 3^(T-1)
+
+  # -- 3) Select exactly k patterns out of the possible ones --
+  #    We'll choose them randomly (you could also choose systematically).
+  chosen_idx <- sample(seq_len(nrow(all_patterns)), size = k, replace = FALSE)
+  chosen_patterns <- all_patterns[chosen_idx, , drop = FALSE]
+  # chosen_patterns is now k x (T-1)
+
+  rownames(chosen_patterns) <- paste0("Cluster", 1:nrow(chosen_patterns))
+
+  # -- 4) Assign each gene to one of the k patterns (clusters) --
+  #    We'll distribute genes as evenly as possible among the k clusters
+  cluster_assignments <- sample(rep(seq_len(k), length.out = n_genes))
+
+
+  # -- 5) For each cluster, generate a "true" log2 fold-change profile
+  #    For time point 1, the L2FC = 0 by definition (baseline).
+  #    For time points 2..T, we sample from:
+  #       - no-change: Uniform in no_change_range
+  #       - up:   Normal(mean_up,   sd_up)
+  #       - down: Normal(mean_down, sd_down)
+
+  # We'll store an n_genes x n_timepoints matrix of L2FC.
+  L2FC_matrix <- matrix(0, nrow = n_genes + ns_genes, ncol = n_timepoints)
+
+  for(cl in seq_len(k)) {
+    # Indices of genes in this cluster
+    genes_in_cluster <- which(cluster_assignments == cl)
+
+    # Pattern for cluster cl
+    # pattern_values are in {-1, 0, +1} for T-1 timepoints
+    pattern_values <- as.numeric(chosen_patterns[cl, ])
+
+    # For each timepoint after the first, sample the actual L2FC
+    # depending on whether pattern_values[t] = -1, 0, or +1.
+    for(t in 2:n_timepoints) {
+      # index in pattern_values is t-1
+      pat_val <- pattern_values[t-1]
+      if(pat_val == 0) {
+        # No-change
+        L2FC_matrix[genes_in_cluster, t] <-
+          runif(length(genes_in_cluster),
+                min = no_change_range[1],
+                max = no_change_range[2])
+      } else if(pat_val == 1) {
+        # Up
+        L2FC_matrix[genes_in_cluster, t] <-
+          rnorm(length(genes_in_cluster), mean = mean_up, sd = sd_up)
+      } else if(pat_val == -1) {
+        # Down
+        L2FC_matrix[genes_in_cluster, t] <-
+          rnorm(length(genes_in_cluster), mean = mean_down, sd = sd_down)
+      }
+    }
+  }
+
+  # -- 6) Draw baseline expression fractions for each gene from a logit-Normal --
+  #    1) Draw Z ~ Normal(logit_normal_mean, logit_normal_sd)
+  #    2) Transform via inverse-logit => p = exp(Z)/(1+exp(Z))
+  #    3) Normalize across all genes so sum(p) = 1
+
+
+  zvals <- c(rnorm(n_genes, mean = logit_normal_mean, sd = logit_normal_sd),
+             rnorm(ns_genes, mean = logit_normal_mean - 1, sd = logit_normal_sd))
+  inv_logit <- function(z) { exp(z) / (1 + exp(z)) }
+  baseline_fracs_unnorm <- inv_logit(zvals)
+  baseline_fracs <- baseline_fracs_unnorm / sum(baseline_fracs_unnorm)
+
+
+
+  # -- 7) For each time point, convert L2FC -> fold change, scale baseline fractions,
+  #    then re-normalize so the total across genes sums to 1, ensuring the total read count
+  #    is ~ total_count in expectation.
+
+  # We'll create a matrix of mean fractions at each time point:
+  # mean_fracs[g, t] = fraction for gene g, time t
+  # step a) multiply baseline_fracs by 2^( L2FC_matrix[g, t] )
+  fc_matrix <- 2^L2FC_matrix
+  frac_matrix <- matrix(NA, nrow = n_genes + ns_genes, ncol = n_timepoints)
+
+  for(t in seq_len(n_timepoints)) {
+    scaled <- baseline_fracs * fc_matrix[, t]
+    frac_matrix[, t] <- scaled / sum(scaled)
+  }
+
+  # -- 8) Now simulate read counts from negative binomial,
+  #    for each time point t, replicate r, gene g.
+  #    NB parameterization: rnbinom(n, size, mu)
+  #      with size = 1/disp => variance = mu + disp * mu^2
+  size_param <- 1 / disp
+
+  # Create a matrix of final counts:
+  # rows = genes, columns = T * R
+  counts_mat <- matrix(0, nrow = n_genes + ns_genes, ncol = n_timepoints * n_replicates)
+
+  colnames_list <- c()
+  timepoint_list <- c()
+  for(t in seq_len(n_timepoints)) {
+    for(r in seq_len(n_replicates)) {
+      # Column index
+      col_idx <- (t - 1) * n_replicates + r
+      # mean counts for each gene
+      mu_g <- frac_matrix[, t] * total_count
+
+      # sample from NB
+      counts_mat[, col_idx] <- rnbinom(n_genes + ns_genes, size = size_param, mu = mu_g)
+
+      colnames_list[col_idx] <- paste0("T", t, "_Rep", r)
+      timepoint_list[col_idx] <- paste0("T", t)
+    }
+  }
+
+  # Final formatting
+  rownames(counts_mat) <- c(paste0("Gene", seq_len(n_genes)),
+                            paste0("SpikeGene", seq_len(ns_genes)))
+  colnames(counts_mat) <- colnames_list
+
+
+
+  metadf <- data.frame(
+    timepoint = factor(timepoint_list)
+  )
+  rownames(metadf) <- colnames_list
+
+
+
+  # Return the matrix of counts and some metadata if desired
+  return(list(
+    counts         = counts_mat,
+    clusters = cluster_assignments,
+    L2FCs           = L2FC_matrix,
+    patterns = chosen_patterns,
+    metadata_df = metadf
+  ))
+}
+```
+
+
+
+## Exercise 1: Build your own clustering
+
+Below I simulate some 1D data with 3 clusters. Take a shot at developing your own strategy to assign data points to clusters. You can assess how well you did with the `calc_metrics()` function defined above. It takes as input the true cluster IDs and your estimated cluster IDs. The true IDs are ordered from smallest average value in the cluster to largest, so ID 1 is the cluster with the smallest data values and ID 3 is that with the largest. The two metrics it outputs have a maximum value of 1 (perfectly accurate clustering).
+
+Once you have a strategy that seems to work on the first simulated dataset, wrap it up in a function and try it out on a couple different simulated datasets. 
+
+```{r}
+library(ggplot2)
+library(dplyr)
+
+### 1st simulated dataset
+
+set.seed(123)
+first_data <- simple_1Dsim(n = 1000, k = 3, sds = 0.75)
+
+# Visualize the data
+ggplot(first_data, aes(x=x, y=0,
+                    color = true_cluster)) +
+  geom_point(size = 2)  +
+  theme_classic() +
+  scale_color_viridis_d()
+
+
+### Other datasets to test your strategy on
+set.seed(42)
+test_data1 <- simple_1Dsim(n = 1000, k = 3, sds = 1)
+set.seed(321)
+test_data2 <- simple_1Dsim(n = 1000, k = 3, sds = 0.5)
+
+```
+
+
+## Exercise 2: Using `kmeans()`
+
+Now test out using R's built-in `kmeans()` function on the same simulated datasets. 
+
+
+```{r}
+set.seed(123)
+first_data <- simple_1Dsim(n = 1000, k = 3, sds = 0.75)
+set.seed(42)
+test_data1 <- simple_1Dsim(n = 1000, k = 3, sds = 1)
+set.seed(321)
+test_data2 <- simple_1Dsim(n = 1000, k = 3, sds = 0.5)
+
+
+
+```
+
+
+## Exercise 3: Cluster RNA-seq data
+
+Identify clusters of genes in a simulated RNA-seq dataset, and make a heatmap ordered such that clusters of genes are next to each other in the heatmap:
+
+```{r}
+
+rnaseq_data <- simulate_rnaseq_clusters()
+
+```
+

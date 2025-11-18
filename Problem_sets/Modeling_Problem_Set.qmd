@@ -1,0 +1,102 @@
+---
+title: "Modeling Problem Set"
+format: html
+editor: visual
+---
+
+## Required problem: Curve fitting
+
+### Setup
+
+In biochemistry, a classic model describing the kinetics of an enzyme-catalyzed reaction is the Michaelis-Menten equation. It links reaction velocity (v) to substrate concentration (\[S\]) with two key parameters:
+
+-   Vmax (the maximum reaction velocity)
+-   Km (the substrate concentration at which the reaction rate is half of Vmax)
+
+The Michaelis-Menten equation is typically written as:
+
+$$
+v = \frac{\text{Vmax*[S]}}{\text{Km + [S]}}
+$$ In practice, experimental measurements of v at different \[S\] values often include noise (due to measurement error, biological variability, etc.) In this problem, you will simulate experimental data, then fit the Michaelis-Menten model to estimate Vmax and Km
+
+### Part 1: Simulation
+
+Write a function that takes in a Vmax, Km, a vector of substrate concentrations, and a standard deviation to set the amount of noise and generates a data frame with columns:
+
+-   S: The vector of provided \[S\]'s
+-   v: The simulated, noisy velocity measurements. These should be normally distributed about the true value.
+
+```{r}
+simulate_mm <- function(Vmax, Km, S, sd){
+  
+  
+  
+}
+
+```
+
+### Part 2: Fit simulate data
+
+Fit a normal distribution model to this data in order to estimate Km, Vmax, and the amount of noise (sd parameter in your function):
+
+```{r}
+
+
+```
+
+### Part 3: Explore
+
+For a given Km and Vmax, how does the set of substrate concentrations provided affect the uncertainty in Km, Vmax, and sd estimates? Things to consider include:
+
+-   What effect does the number of \[S\] values have?
+-   What effect does the range of \[S\] values have?
+-   Does having replicates of \[S\] values help?
+
+Make at least one plot to showcase one part of your answer:
+
+```{r}
+
+```
+
+Answer:
+
+## Bonus problem 1: Model selection
+
+Often, you have multiple candidate models that you could fit to your data. How do you decide which is best? One popular strategy is to use "information criteria". These are metrics that you can calculate from different model fits to compare how well a particular model describes your data. Follow these steps to explore this concept further:
+
+1.  Simulate data from an exponential distribution.
+2.  Fit three different models to the simulated data:
+
+-   Exponential distribution model (the "best" model)
+-   Gamma distribution model
+-   A normal distribution model
+
+3.  Calculate the log-likelihood for the maximum likelihood parameters. Which model gives the largest log-likelihood? (Don't forget that you are probably multiplying the log-likelihood by negative one in your function to calculate this).
+4.  The problem with comparing log-likelihoods is that models with more parameters will often fair better than those with less. This is called "overfitting", and doesn't necessarily mean that the more complex model actually does a better job at generally describing your data. Thus, "information crtierion" were created. A popular and simple to calculate one is Akaike's Information Criterion (AIC). To calculate it, multiply the number of estimated parameters in each model by 2 and subtract the log-likelihood. Which model wins by this metric? Lower AICs are better.
+5.  Repeat steps 1-3 1000 times and make histograms displaying the number of times each model had the highest log-likelihood, and how many times each model had the lowest AIC. Which strategy got the answer right (in theory, exponential model should win), more often?
+6.  Now repeat steps 1-4 but simulating from a gamma distribution.
+7. Did the AIC perform better at selecting the best model in the exponential distribution simulation case or the gamma distribution simulation case?
+
+
+```{r}
+
+
+```
+
+
+## Bonus problem 2: Empirical Bayes
+
+In class, we talked about using prior distributions to regularize maximum likelihood estimation. In this exercise, you will see how high-throughput data provides a powerful means by which to infer a reasonable prior distribution.
+
+Follow these steps:
+
+1.  Simulate 4 data points from 3000 separate normal distributions, each with a different mean and standard deviation. The means should be drawn from a normal distribution with a mean 0 and standard deviation of 1.5. The standard deviations should be drawn from a gamma distribution with shape 10 and rate 5.
+2.  Fit a normal distribution model to each of these 3000 sets of 5 data points, estimating the mean and standard deviation for each. Compare your estimates to the truth and compute the mean squared error (average difference between the truth and estimate, squared).
+3.  Fit a normal distribution to the set of estimated means. So this means, treating your 3000 estimates of the mean as 3000 data points to which you will fit a normal distribution. Note the estimated mean and standard deviation.
+4.  Similarly, fit a gamma distribution to the set of estimated standard deviations.
+5.  Now, repeat step 2, but this time adding prior regularization using the normal and gamma distribution parameters you estimated from the distribution. More specifically, regularize the estimates of the mean parameter using the normal distribution parameters and the estimates of the sd parameter using the gamma distribution parameters. Compute the mean and standard deviation mean squared errors and compare to those from step 2.
+
+```{r}
+
+
+```
